@@ -65,9 +65,23 @@ with `$INTERCOM_TEST_MQTT_USERNAME` and `$INTERCOM_TEST_MQTT_PASSWORD`, which `c
 from the catalog keys `mosquitto-username` and `mosquitto-password`. A refused login shows in the log
 as "MQTT connection lost (reason NormalDisconnection)", not as "not authorized".
 
-Each simulated device advertises the pod's IP and an ephemeral UDP port. Whether audio reaches that
-endpoint has not been tested from KubeCoder. The server runs in the same cluster, but a real device
-on the LAN needs a route to the pod network.
+A simulated device advertises the endpoint the server and the real devices send its audio to. By
+default that is this host's first network address and an ephemeral UDP port, as in the WPF app. In
+KubeCoder that would be the pod IP, which the LAN cannot route to, so a real intercom's audio would
+never arrive. The task therefore sets:
+
+| Variable | Value | Notes |
+|----------|-------|-------|
+| `SIM_ADVERTISE_HOST` | `<env-id>.home` | Advertised instead; resolved to IPv4 once at startup. It is the environment's load-balancer address. |
+| `SIM_UDP_PORTS` | `5101-5104` | The UDP ports `config.yaml` publishes there. Each device takes the first free one. Ports and ranges, comma-separated. |
+
+Set both or neither. With every port taken, adding a device fails, and so does startup when
+`Devices.json` holds more devices than ports.
+
+The price is a ChatGPT conversation from a simulated device. The server takes a device's microphone
+audio only from the endpoint the device advertises (`IntercomServer/ChatGpt/Conversation.cs`). A
+simulated device's packets reach the server from the pod IP, so the conversation does not hear it.
+What the server sends to the device still arrives.
 
 ## Front-end development
 

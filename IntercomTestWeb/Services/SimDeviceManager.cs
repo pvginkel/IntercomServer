@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using IntercomServer.Utils;
@@ -10,13 +9,13 @@ using Serilog;
 namespace IntercomTestWeb.Services;
 
 // Owns the set of simulated devices (was MainWindow's _testDevices list + Devices.json persistence).
-// Each device gets its own MQTT identity (SimDeviceClient) and an ephemeral UDP port reserved via
-// UdpAudioServer, whose endpoint it advertises in its configuration — exactly as the WPF app did, so
-// the server can route audio to it in Phase B. Audio is not yet relayed in Phase A.
+// Each device gets its own MQTT identity (SimDeviceClient) and a UDP port, opened by SimUdpEndpoints,
+// whose endpoint it advertises in its configuration so the server can route audio to it.
 public sealed class SimDeviceManager(
     ServerConfiguration configuration,
     EventHub hub,
-    DataPaths paths
+    DataPaths paths,
+    SimUdpEndpoints endpoints
 ) : IHostedService
 {
     private static readonly ILogger Logger = Log.ForContext<SimDeviceManager>();
@@ -25,6 +24,7 @@ public sealed class SimDeviceManager(
         SimDevice Device,
         SimDeviceClient Client,
         UdpAudioServer Udp,
+        int Port,
         AudioBridge Bridge
     );
 
@@ -140,15 +140,9 @@ public sealed class SimDeviceManager(
 
     private Handle CreateHandle(string deviceId)
     {
-        var udp = new UdpAudioServer(0);
+        var (udp, advertised) = endpoints.Open();
 
-        var localAddress =
-            NetworkUtils.GetNetworkIPAddresses().FirstOrDefault() ?? IPAddress.Loopback;
-
-        var device = new SimDevice(
-            deviceId,
-            new IPEndPoint(localAddress, udp.LocalEndPoint.Port)
-        );
+        var device = new SimDevice(deviceId, advertised);
 
         var client = new SimDeviceClient(device, configuration);
 
@@ -158,7 +152,7 @@ public sealed class SimDeviceManager(
         // a browser attaches over /ws/audio/{deviceId}.
         var bridge = new AudioBridge(device, udp);
 
-        var handle = new Handle(device, client, udp, bridge);
+        var handle = new Handle(device, client, udp, advertised.Port, bridge);
         _handles[deviceId] = handle;
         return handle;
     }
@@ -196,13 +190,13 @@ public sealed class SimDeviceManager(
         }
     }
 
-    private static async Task DisposeHandle(Handle handle)
+    private async Task DisposeHandle(Handle handle)
     {
         // Dispose the bridge first so it unsubscribes from the UDP server and stops its pump before
         // the socket goes away.
         await handle.Bridge.DisposeAsync();
         await handle.Client.DisposeAsync();
-        handle.Udp.Dispose();
+        endpoints.Release(handle.Udp, handle.Port);
     }
 
     private List<IntercomClientConfiguration> LoadConfigurations()

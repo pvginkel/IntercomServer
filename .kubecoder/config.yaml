@@ -46,13 +46,28 @@ imageBuilder: true
 ports:
   # IntercomTestWeb, the browser test harness, as the "Run IntercomTestWeb" task
   # in .vscode/tasks.json starts it. TLS is offloaded because the browser grants
-  # the microphone over HTTPS only: https://intercom-test.<env-id>.home. Its
-  # simulated devices' audio does not come through here. Each one advertises the
-  # pod's IP and an ephemeral UDP port in its MQTT configuration.
+  # the microphone over HTTPS only: https://intercom-test.<env-id>.home.
   - name: intercom-test
     port: 8081
     type: http
     sslOffload: true
+  # Its simulated devices' audio, one port per device. The LAN cannot route to
+  # the pod network (a Calico VXLAN overlay), so a real intercom's audio reaches
+  # a simulated device only on the environment's load-balancer address. The task
+  # has the app advertise <env-id>.home on these ports (SIM_UDP_PORTS); a fifth
+  # simulated device needs a fifth port here and there.
+  - name: sim-audio-1
+    port: 5101
+    type: udp
+  - name: sim-audio-2
+    port: 5102
+    type: udp
+  - name: sim-audio-3
+    port: 5103
+    type: udp
+  - name: sim-audio-4
+    port: 5104
+    type: udp
 
 secrets:
   # The broker login the "Run IntercomTestWeb" task hands the app as MQTT_USERNAME

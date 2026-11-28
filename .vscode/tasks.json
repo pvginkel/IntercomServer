@@ -16,11 +16,13 @@
     {
       // Serves the app on :8081, published as https://intercom-test.<env-id>.home (config.yaml
       // `ports:`): the browser grants the microphone over HTTPS only. The broker takes no anonymous
-      // client; the login is config.yaml's INTERCOM_TEST_MQTT_* secrets.
+      // client; the login is config.yaml's INTERCOM_TEST_MQTT_* secrets. The LAN cannot route to the
+      // pod network, so the simulated devices advertise the environment's load-balancer address on
+      // the fixed UDP ports config.yaml publishes, not the pod IP and an ephemeral port.
       "label": "Run IntercomTestWeb",
       "type": "shell",
       "dependsOn": "Rebuild IntercomTestWeb",
-      "command": "echo \"IntercomTestWeb: https://intercom-test.$KUBECODER_ENVIRONMENT_ID.home/\"; cexec dotnet sh -c 'cd IntercomTestWeb && MQTT_USERNAME=\"$INTERCOM_TEST_MQTT_USERNAME\" MQTT_PASSWORD=\"$INTERCOM_TEST_MQTT_PASSWORD\" exec dotnet run --no-launch-profile -p:SkipSpaBuild=true'",
+      "command": "echo \"IntercomTestWeb: https://intercom-test.$KUBECODER_ENVIRONMENT_ID.home/\"; cexec dotnet sh -c 'cd IntercomTestWeb && MQTT_USERNAME=\"$INTERCOM_TEST_MQTT_USERNAME\" MQTT_PASSWORD=\"$INTERCOM_TEST_MQTT_PASSWORD\" SIM_ADVERTISE_HOST=\"$KUBECODER_ENVIRONMENT_ID.home\" SIM_UDP_PORTS=5101-5104 exec dotnet run --no-launch-profile -p:SkipSpaBuild=true'",
       "options": {
         "cwd": "${workspaceFolder}",
         "env": {

@@ -45,6 +45,7 @@ try
     services.AddSingleton<SettingsStore>();
     services.AddSingleton<EventHub>();
     services.AddSingleton<DeviceRegistry>();
+    services.AddSingleton<SimUdpEndpoints>();
     services.AddSingleton<SimDeviceManager>();
     services.AddSingleton<MqttControlService>();
 
