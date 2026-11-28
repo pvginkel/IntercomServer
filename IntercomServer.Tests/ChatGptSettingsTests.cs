@@ -8,10 +8,37 @@ namespace IntercomServer.Tests;
 /// The ChatGPT bridge's number settings are read once, at the start, as numbers of the invariant
 /// culture: a value that is not one stops the start, rather than running on the default. The mic
 /// gate's times must not be negative, which a server with ChatGPT on checks at its start, and the
-/// gate opens at an RMS of 500 held for 60 ms and closes after 500 ms below it by default.
+/// gate opens at an RMS of 500 held for 60 ms and closes after 500 ms below it by default. The
+/// voice runs on gpt-live-1.1 and delegates to gpt-6-luna unless the settings name other models.
 /// </summary>
 public sealed class ChatGptSettingsTests
 {
+    [Fact]
+    public async Task The_models_default_to_gpt_live_1_1_and_gpt_6_luna()
+    {
+        await using var harness = await ServerHarness.StartAsync();
+
+        var configuration = harness.Services.GetRequiredService<ChatGptConfiguration>();
+
+        Assert.Equal(("gpt-live-1.1", "gpt-6-luna"), (configuration.Model, configuration.BackendModel));
+    }
+
+    [Fact]
+    public async Task The_models_are_read_as_set()
+    {
+        await using var harness = await ServerHarness.StartAsync(
+            new Dictionary<string, string?>
+            {
+                ["CHATGPT_MODEL"] = "gpt-live-1",
+                ["CHATGPT_BACKEND_MODEL"] = "gpt-6-sol",
+            }
+        );
+
+        var configuration = harness.Services.GetRequiredService<ChatGptConfiguration>();
+
+        Assert.Equal(("gpt-live-1", "gpt-6-sol"), (configuration.Model, configuration.BackendModel));
+    }
+
     [Fact]
     public async Task The_number_settings_are_read_as_set()
     {

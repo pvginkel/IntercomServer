@@ -182,7 +182,8 @@ internal class StateManager
         }
 
         // On a failed start nothing will raise SessionEnded, so undo the device control
-        // here. On success, CleanupChat runs later via the SessionEnded handler.
+        // here. Otherwise CleanupChat runs via the SessionEnded handler, already so for a start
+        // that was hung up.
         if (!started)
         {
             if (conversation != null)

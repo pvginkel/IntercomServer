@@ -13,7 +13,6 @@ namespace IntercomServer.ChatGpt;
 internal sealed class ConversationManager(
     ChatGptConfiguration configuration,
     McpToolRegistry mcp,
-    WebSearchTool webSearch,
     MemoryStore memory,
     AudioSender audioSender,
     UdpAudioServer audioServer,
@@ -67,7 +66,6 @@ internal sealed class ConversationManager(
             outputFormat,
             configuration,
             mcp,
-            webSearch,
             memory,
             audioSender,
             audioServer,
@@ -87,14 +85,21 @@ internal sealed class ConversationManager(
 
     /// <summary>
     /// Starts the session of a conversation <see cref="Open"/> returned. Returns false when it
-    /// fails to start; the caller then hands it to <see cref="Discard"/>.
+    /// fails to start; the caller then hands it to <see cref="Discard"/>. A conversation that a
+    /// hang-up ends while its session starts has started, as far as the caller goes: its end has
+    /// already freed the device.
     /// </summary>
     public async Task<bool> StartAsync(Conversation conversation)
     {
         try
         {
-            await conversation.StartAsync();
-            Logger.Information("Started ChatGPT conversation with device {Device}", conversation.Device.DeviceId);
+            if (await conversation.StartAsync())
+                Logger.Information("Started ChatGPT conversation with device {Device}", conversation.Device.DeviceId);
+            else
+                Logger.Information(
+                    "The ChatGPT conversation with device {Device} was hung up while it started",
+                    conversation.Device.DeviceId
+                );
             return true;
         }
         catch (Exception ex)

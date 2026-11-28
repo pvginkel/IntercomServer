@@ -6,10 +6,9 @@ namespace IntercomServer.ChatGpt.Audio;
 /// <see cref="Append"/> never blocks. Reads hold audio back until at least
 /// <paramref name="prerollBytes"/> have accumulated (a "pre-roll") before releasing any,
 /// which absorbs a bursty source so the device is not starved at the start of a talk
-/// spurt. The pre-roll re-arms whenever the buffer drains — between turns, after
-/// <see cref="Discard"/> (barge-in), or after an underrun. <see cref="Release"/> lets a
-/// reply shorter than the pre-roll play out, and reads return 0 once <see cref="Complete"/>
-/// has been called and the buffer is drained.
+/// spurt. The pre-roll re-arms whenever the buffer drains — after <see cref="Discard"/> or
+/// after an underrun. Reads return 0 once <see cref="Complete"/> has been called and the
+/// buffer is drained.
 /// </summary>
 internal sealed class LiveAudioStream(int prerollBytes) : Stream
 {
@@ -44,20 +43,7 @@ internal sealed class LiveAudioStream(int prerollBytes) : Stream
         }
     }
 
-    /// <summary>
-    /// Stops pre-rolling so whatever is buffered plays even if it is shorter than the
-    /// pre-roll (e.g. the model finished a short reply). The pre-roll re-arms once drained.
-    /// </summary>
-    public void Release()
-    {
-        lock (_syncRoot)
-        {
-            _buffering = false;
-            Wake();
-        }
-    }
-
-    /// <summary>Drops all buffered audio and re-arms the pre-roll (e.g. on barge-in).</summary>
+    /// <summary>Drops all buffered audio and re-arms the pre-roll.</summary>
     public void Discard()
     {
         lock (_syncRoot)

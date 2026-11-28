@@ -225,7 +225,12 @@ internal partial class Program
                     Validated(new ChatGptConfiguration
                     {
                         ApiKey = env("OPENAI_API_KEY"),
-                        Model = env("CHATGPT_MODEL") is { Length: > 0 } model ? model : "gpt-realtime-2",
+                        Model = env("CHATGPT_MODEL") is { Length: > 0 } model
+                            ? model
+                            : new ChatGptConfiguration().Model,
+                        BackendModel = env("CHATGPT_BACKEND_MODEL") is { Length: > 0 } backendModel
+                            ? backendModel
+                            : new ChatGptConfiguration().BackendModel,
                         WebSearchModel = env("CHATGPT_WEB_SEARCH_MODEL") is { Length: > 0 } searchModel
                             ? searchModel
                             : "gpt-5.5",

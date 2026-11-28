@@ -1,7 +1,7 @@
 namespace IntercomServer.ChatGpt;
 
 /// <summary>
-/// Configuration for the ChatGPT (OpenAI Realtime API) integration. Populated
+/// Configuration for the ChatGPT (OpenAI Live API) integration. Populated
 /// from environment variables in <c>Program.cs</c>, mirroring how
 /// <see cref="ServerConfiguration"/> is loaded.
 /// </summary>
@@ -10,8 +10,14 @@ internal class ChatGptConfiguration
     /// <summary>OpenAI API key. When empty, the ChatGPT feature is disabled.</summary>
     public string? ApiKey { get; init; }
 
-    /// <summary>Realtime model name, e.g. <c>gpt-realtime</c> or <c>gpt-realtime-2</c>.</summary>
-    public string Model { get; init; } = "gpt-realtime";
+    /// <summary>The Live model the voice runs on.</summary>
+    public string Model { get; init; } = "gpt-live-1.1";
+
+    /// <summary>
+    /// The model the Live session delegates to through Responses delegation: the backend that
+    /// works out what the voice hands it.
+    /// </summary>
+    public string BackendModel { get; init; } = "gpt-6-luna";
 
     /// <summary>Model used for the <c>web_search</c> tool's Responses API call.</summary>
     public string WebSearchModel { get; init; } = "gpt-5.5";
@@ -22,13 +28,10 @@ internal class ChatGptConfiguration
     /// </summary>
     public string? Locale { get; init; }
 
-    /// <summary>
-    /// Voice name. One of the OpenAI realtime voices (alloy, ash, ballad, cedar,
-    /// coral, echo, marin, sage, shimmer, verse).
-    /// </summary>
+    /// <summary>The Live voice, such as <c>marin</c>, fixed at the session's start.</summary>
     public string Voice { get; init; } = "marin";
 
-    /// <summary>System instructions / persona handed to the model on session start.</summary>
+    /// <summary>The voice model's instructions, fixed at the session's start.</summary>
     public string Instructions { get; init; } =
         "You are a helpful, friendly voice assistant built into a home intercom. "
         + "Keep your answers short and conversational, suitable for being spoken aloud. "
@@ -63,9 +66,9 @@ internal class ChatGptConfiguration
 
     /// <summary>
     /// Debugging aid: when set, the conversation's audio is also written to WAV files in this
-    /// directory — the raw 24 kHz stream received from OpenAI, the stream sent to the device at
-    /// its output rate, the raw device microphone at its input rate, and the 24 kHz stream the
-    /// model is handed, silence included. Leave empty to disable.
+    /// directory — the stream received from OpenAI at the session's rate, the stream sent to the
+    /// device at its output rate, the raw device microphone at its input rate, and the stream the
+    /// model is handed at the session's rate, silence included. Leave empty to disable.
     /// </summary>
     public string? DebugAudioDirectory { get; init; }
 
