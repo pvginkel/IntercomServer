@@ -172,6 +172,17 @@ public sealed class LiveSessionTests
     }
 
     [Fact]
+    public void A_web_search_whose_action_names_no_query_is_read_without_one()
+    {
+        Assert.Equal(
+            new LiveWebSearch(null),
+            Parse(
+                """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.output_item.done","item":{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search"}}}}"""
+            )
+        );
+    }
+
+    [Fact]
     public void A_call_is_answered_a_tool_search_with_the_tools_it_found_and_the_backend_resumed_as_Live_asks()
     {
         AssertJson(

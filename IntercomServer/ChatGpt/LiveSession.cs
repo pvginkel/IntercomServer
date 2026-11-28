@@ -305,7 +305,7 @@ internal sealed class LiveSession : IDisposable
                     case "web_search_call"
                         when item.TryGetProperty("action", out var action)
                             && OptionalString(action, "type") == "search":
-                        return new LiveWebSearch(action.GetProperty("query").GetString()!);
+                        return new LiveWebSearch(OptionalString(action, "query"));
                 }
                 break;
 
@@ -385,8 +385,11 @@ internal sealed record LiveFunctionCall(string CallId, string Name, string Argum
 /// </summary>
 internal sealed record LiveToolSearch(string CallId, string Arguments) : LiveEvent;
 
-/// <summary>The backend searched the web for <paramref name="Query"/>, through OpenAI's hosted web search.</summary>
-internal sealed record LiveWebSearch(string Query) : LiveEvent;
+/// <summary>
+/// The backend searched the web through OpenAI's hosted web search, for <paramref name="Query"/>
+/// where the search names it.
+/// </summary>
+internal sealed record LiveWebSearch(string? Query) : LiveEvent;
 
 /// <summary>
 /// A response of the backend ended, <paramref name="Status"/> <c>completed</c>, <c>failed</c> or

@@ -113,6 +113,25 @@ public sealed class BackendToolsTests
     }
 
     [Fact]
+    public async Task A_call_to_a_server_that_cannot_be_reached_is_answered_without_its_address()
+    {
+        await using var mcp = await RegisteredMcpServer.StartAsync();
+        var address = new Uri(mcp.Server.Url).Authority;
+        await mcp.StopServerAsync();
+
+        var output = await Conversation.RunToolAsync(
+            mcp.Lease,
+            mcp.Memory,
+            $"{mcp.Name}_turn_on_light",
+            """{"room":"keuken"}""",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal("The tool failed.", output);
+        Assert.DoesNotContain(address, LiveSession.FunctionOutputMessage("call_1", output).ToJsonString());
+    }
+
+    [Fact]
     public void Without_an_MCP_server_the_backend_has_no_tool_search()
     {
         var configuration = new ChatGptConfiguration { McpConfigFile = "/nonexistent/mcpservers.json" };
@@ -175,10 +194,19 @@ public sealed class BackendToolsTests
             return new RegisteredMcpServer(server, name, directory, tokenVariable, registry.Lease(), new MemoryStore(configuration));
         }
 
+        private bool _serverStopped;
+
+        public async Task StopServerAsync()
+        {
+            await Server.DisposeAsync();
+            _serverStopped = true;
+        }
+
         public async ValueTask DisposeAsync()
         {
             Lease.Dispose();
-            await Server.DisposeAsync();
+            if (!_serverStopped)
+                await Server.DisposeAsync();
             Environment.SetEnvironmentVariable(_tokenVariable, null);
             Directory.Delete(_directory, recursive: true);
         }

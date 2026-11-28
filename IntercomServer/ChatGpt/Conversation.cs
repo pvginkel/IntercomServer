@@ -392,7 +392,7 @@ internal sealed class Conversation
         }
     }
 
-    // Runs the backend's function call and answers it. A failing tool is answered with its error,
+    // Runs the backend's function call and answers it. A failing tool is answered that it failed,
     // so the backend never waits on an answer.
     private async Task AnswerCallAsync(LiveSession session, LiveFunctionCall call, CancellationToken token)
     {
@@ -406,20 +406,35 @@ internal sealed class Conversation
         else
         {
             Logger.Information("Model called tool {Tool} with {Arguments}", call.Name, call.Arguments);
-            try
-            {
-                output = _memory.Handles(call.Name)
-                    ? await _memory.CallAsync(call.Name, call.Arguments, token)
-                    : await _mcpLease.CallAsync(call.Name, call.Arguments, token);
-            }
-            catch (Exception ex) when (!token.IsCancellationRequested)
-            {
-                Logger.Error(ex, "Tool {Tool} failed", call.Name);
-                output = $"The tool failed: {ex.Message}";
-            }
+            output = await RunToolAsync(_mcpLease, _memory, call.Name, call.Arguments, token);
         }
 
         await session.SubmitFunctionOutputAsync(call.CallId, output, token);
+    }
+
+    /// <summary>
+    /// Runs a memory tool or an MCP server's tool, its output the answer OpenAI is sent. A failure
+    /// is answered without its message, which can name an MCP server's address.
+    /// </summary>
+    internal static async Task<string> RunToolAsync(
+        McpLease mcp,
+        MemoryStore memory,
+        string name,
+        string arguments,
+        CancellationToken token
+    )
+    {
+        try
+        {
+            return memory.Handles(name)
+                ? await memory.CallAsync(name, arguments, token)
+                : await mcp.CallAsync(name, arguments, token);
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            Logger.Error(ex, "Tool {Tool} failed", name);
+            return "The tool failed.";
+        }
     }
 
     // Hands the backend the tools of the MCP servers its tool search names. It sees them on its
