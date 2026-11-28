@@ -3,8 +3,9 @@
 The server's HTTP side: its port and probes, the Keycloak sign-in every `/api` route takes, the
 ambient tracks it keeps and their API, and the update channel that publishes and serves the app's
 releases. How the deploy publishes the port is pvginkel/IntercomDeploy's. The devices' MQTT and
-UDP are in [`devices.md`](devices.md), and the device routes, which start and stop the ambient
-sound, in [`ambient-sound.md`](ambient-sound.md).
+UDP are in [`devices.md`](devices.md), the device routes, which start and stop the ambient sound,
+in [`ambient-sound.md`](ambient-sound.md), and the occasional sound in
+[`occasional-sound.md`](occasional-sound.md).
 
 ## The web host
 
@@ -53,6 +54,7 @@ The tracks are files under `<DATA_DIR>/ambient`, which the server creates at its
 
 ```
 <DATA_DIR>/ambient/enabled/Rain on the skylight.m4a
+<DATA_DIR>/ambient/occasional/Owl.m4a
 <DATA_DIR>/ambient/disabled/Kids singing.m4a
 <DATA_DIR>/ambient/.incoming/      uploads in progress
 ```
@@ -60,21 +62,24 @@ The tracks are files under `<DATA_DIR>/ambient`, which the server creates at its
 - **A track's name is its file name without its extension**, and its extension is its format's,
   as ffprobe names it: `m4a` for the MP4 family, `webm` for Matroska and WebM, and for any other
   the first name ffprobe gives the format (`mp3`, `wav`, `ogg`…).
+- **A track's state is its folder**: Ambient in `enabled/`, Occasional in `occasional/` and
+  Disabled in `disabled/`. The ambient sound's random pick takes the Ambient tracks alone, the
+  occasional sound's the Occasional ones, and neither takes a Disabled track.
 - **A name** is 1 to 80 characters, with none of `/ \ : * ? " < > |`, no control characters and
-  no space or dot at either end. It is unique across both folders, ignoring case and extension,
+  no space or dot at either end. It is unique across the three folders, ignoring case and extension,
   and every lookup by name ignores case.
 - **An upload** is written under `.incoming/`, probed with ffprobe, and only then renamed into
-  `enabled/`, so a half-written upload is never a track. A new track is enabled. The start deletes
+  `enabled/`, so a half-written upload is never a track. A new track is Ambient. The start deletes
   what an earlier process left in `.incoming/`.
-- **Rename** is a rename in the track's folder, **enable and disable** move it between the
-  folders, and **delete** removes it. They run under one lock, with the list, a lookup, the
-  ambient sound's pick and open of a track, and an upload's last step, the name check and the
-  rename. The ambient sound picks at random among the enabled tracks alone.
+- **Rename** is a rename in the track's folder, **a change of state** moves it to its new state's
+  folder, and **delete** removes it. They run under one lock, with the list, a lookup, the
+  ambient and the occasional sound's pick and open of a track, and an upload's last step, the
+  name check and the rename.
 - **Duration** is ffprobe's, kept in memory by path until the file's modification time changes.
   So the first list or lookup after a start probes every file once.
 
 The folders are the data volume's, and can be written by hand. A file in them is a track only when
-its name keeps the rules, no other file in either folder has its name, and ffprobe reads an audio
+its name keeps the rules, no other file in any of the folders has its name, and ffprobe reads an audio
 stream and a length in it. Any other file is left out of every list and lookup, and logged as a
 warning when it is first found, `<path> is no ambient track. <why>`; its name is still taken for
 an upload or a rename.
@@ -86,22 +91,24 @@ is missing stops there, with `ffprobe is missing: …`.
 ### The API
 
 Under `/api/ambient-tracks`, for the role `user`. A track is named in the path by its name,
-URL-encoded, and answered as JSON, its `duration` its length in seconds:
+URL-encoded, and answered as JSON, its `state` one of `ambient`, `occasional` and `disabled`, and
+its `duration` its length in seconds:
 
 ```json
-{"name":"Rain on the skylight","enabled":true,"duration":134.2}
+{"name":"Rain on the skylight","state":"ambient","duration":134.2}
 ```
 
 | Method and path | Request | Answer |
 | --- | --- | --- |
 | `GET /api/ambient-tracks` | | 200, a JSON array of every track, sorted by name, ignoring case |
 | `POST /api/ambient-tracks` | `multipart/form-data`: first the part `name`, then the part `file` | 201, the track, with `Location: /api/ambient-tracks/<name, URL-encoded>` |
-| `PATCH /api/ambient-tracks/{name}` | JSON: `name`, `enabled`, or both | 200, the track as it now is |
+| `PATCH /api/ambient-tracks/{name}` | JSON: `name`, `state`, or both | 200, the track as it now is |
 | `DELETE /api/ambient-tracks/{name}` | | 204, an empty body |
 | `GET /api/ambient-tracks/{name}/audio` | `Range` optional | 200, or 206 for a range, the file, with `Accept-Ranges: bytes` |
 
-A `PATCH` renames and enables or disables in one move; a field it leaves out stays as it is. The
-audio of a disabled track is served too, and its type comes from the file's extension:
+A `PATCH` renames and changes the state in one move; a field it leaves out, or sets to null,
+stays as it is. The audio of a track is served whatever its state, and its type comes from the
+file's extension:
 `audio/mp4` for `m4a`, `audio/mpeg` for `mp3`, `audio/wav` for `wav`, `video/webm` for `webm`,
 `application/octet-stream` for one with no known type. A download reads on to its end when the
 track is renamed, moved or deleted meanwhile.
@@ -109,7 +116,8 @@ track is renamed, moved or deleted meanwhile.
 The errors, each a problem whose `detail` says which:
 
 - **400**: an upload that is not a form of `name`, then `file`; a change that is not a JSON object
-  of `name`, `enabled` or both; a name that breaks the rules; a file ffprobe reads no audio, or no
+  of a string `name`, a string `state` or both; a `state` other than `ambient`, `occasional` and
+  `disabled`, matched exactly; a name that breaks the rules; a file ffprobe reads no audio, or no
   length, in.
 - **404**: no track has the name.
 - **409**: another file in the folders has the name an upload or a rename asks for.

@@ -7,7 +7,8 @@ producer: intercom-server
 # toilet_automation by default), and relays/triggers playback on devices,
 # brokering the peer UDP audio. It plays ambient sound on the ToiletAutomation
 # devices, started and stopped by a switch it publishes to Home Assistant
-# through MQTT discovery. Its web host also serves an HTTP API: /api, behind
+# through MQTT discovery, and now and then an occasional sound on an idle
+# device of any prefix. Its web host also serves an HTTP API: /api, behind
 # Keycloak bearer tokens, and /updates, the app's update channel.
 #
 # The intercom protocol IS the MQTT topic contract (<prefix>/<id>/...,
@@ -29,8 +30,9 @@ applicationComponents:
     summary: >-
       .NET service that orchestrates the home audio intercom: it subscribes to
       the intercom MQTT topics, relays call events, triggers playback on the
-      intercom and ToiletAutomation devices, and plays ambient sound on the
-      ToiletAutomation devices, switched from Home Assistant.
+      intercom and ToiletAutomation devices, plays ambient sound on the
+      ToiletAutomation devices, switched from Home Assistant, and plays an
+      occasional sound now and then on an idle device.
     introduced: 2025-02-17
     lifecycle: active
     stereotype: SoftwareProduct

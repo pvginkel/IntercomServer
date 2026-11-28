@@ -4,8 +4,10 @@ The server plays ambient sound on the devices under `AMBIENT_TOPIC_PREFIXES`, th
 ToiletAutomation devices by default: one track at a time on each, levelled, faded in, looped and
 faded out. Home Assistant starts and stops it through a switch the server publishes on each
 device's own page, and the device routes of the API do the same. The tracks are the ones the
-server keeps under `<DATA_DIR>/ambient`, in [`web-host.md`](web-host.md). How the server finds a
-device, and the packets and counter every sound reaches it in, are in [`devices.md`](devices.md).
+server keeps under `<DATA_DIR>/ambient`, in [`web-host.md`](web-host.md); a track set to
+Occasional is played once now and then instead, in [`occasional-sound.md`](occasional-sound.md).
+How the server finds a device, and the packets and counter every sound reaches it in, are in
+[`devices.md`](devices.md).
 
 ## A playback
 
@@ -13,15 +15,15 @@ A device has one ambient playback at most, kept by its device id.
 
 - **The start** needs a device under a prefix of `AMBIENT_TOPIC_PREFIXES` that is online and
   advertises an endpoint the server can parse and an `audio_formats.out` of mono 16-bit PCM at 8
-  to 192 kHz. A start that names a track plays it, enabled or disabled. One that names none
-  plays an enabled track picked at random, skipping the track the device's latest playback
-  played unless it is the only enabled one. The server remembers that track in memory alone, so
-  a restart forgets it. The pick and the open run under the track store's lock, so the track
-  picked is the one played.
+  to 192 kHz. A start that names a track plays it, whatever its state. One that names none
+  plays a track set to Ambient, picked at random, skipping the track the device's latest
+  playback played unless it is the only Ambient one. The server remembers that track in memory
+  alone, so a restart forgets it. The pick and the open run under the track store's lock, so the
+  track picked is the one played.
 - **The decode.** One FFmpeg run decodes the whole track into memory, mixed down to mono and
   resampled to the device's rate at 16-bit, and measures it with FFmpeg's EBU R128 meter. The
-  playback plays that copy, so a track renamed, disabled or deleted meanwhile plays on as it
-  was, under the name it started with.
+  playback plays that copy, so a track renamed, set to another state or deleted meanwhile plays
+  on as it was, under the name it started with.
 - **The level.** The gain brings the track's integrated loudness to `AMBIENT_LOUDNESS_LUFS`,
   held down so that its sample peak stays at −1 dBFS or below. The start logs `Playing ambient
   track <track> on device <device_id> at a gain of <gain> dB`.
@@ -65,6 +67,10 @@ topped up to the prebuffer, counting what the device still holds of the other so
 
 A stop during the pause ends the playback with nothing more sent, and a pause during the
 fade-out ends it at once. The switch stays on through a pause.
+
+The occasional sound never plays beside the ambient sound: it goes only to a device with no
+ambient playback, and a start that makes a playback ends it at once, whether the start then
+plays or is refused ([`occasional-sound.md`](occasional-sound.md)).
 
 ## The Home Assistant switch
 
@@ -125,7 +131,7 @@ The errors, each a problem whose `detail` says which:
 - **400**: a start whose body is not a JSON object with an optional `track`.
 - **404**: no device has the id; no track has the name a start gives.
 - **409**: a start the player refuses: a device that is not under `AMBIENT_TOPIC_PREFIXES`, is
-  offline, or advertises no endpoint or format the server can send to; no enabled track; a
+  offline, or advertises no endpoint or format the server can send to; no track set to Ambient; a
   track FFmpeg cannot decode, the `detail` naming FFmpeg's error, or one that decodes to no
   audio; a start a stop abandoned.
 

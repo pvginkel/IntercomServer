@@ -4,8 +4,8 @@ The rules every code change in this repo obeys. This is the doc `.aiworkflowrc` 
 `design_philosophy`: it is handed to every `code-writer`, `code-reviewer`, `plan-writer` and
 `plan-reviewer` the pipeline dispatches, and a reviewer cites it when sending work back. It states
 rules; what the server does is in its code, in [`devices.md`](devices.md),
-[`ambient-sound.md`](ambient-sound.md), [`web-host.md`](web-host.md) and
-[`CHATGPT_MCP.md`](CHATGPT_MCP.md), and the architecture model in
+[`ambient-sound.md`](ambient-sound.md), [`occasional-sound.md`](occasional-sound.md),
+[`web-host.md`](web-host.md) and [`CHATGPT_MCP.md`](CHATGPT_MCP.md), and the architecture model in
 [`architecture/architecture.yaml`](architecture/architecture.yaml).
 
 ## The wire contracts belong to the devices too
@@ -26,7 +26,8 @@ not own:
   20 ms chunks, each cut into the fewest datagrams of at most 1468 bytes of PCM, as equal as whole
   frames allow, each datagram a 4-byte big-endian packet index from the device's own counter and
   its payload (`AudioSender.cs`), paced in real time because the devices' jitter buffers are small
-  (`AudioStreaming.cs`), the ambient sound a prebuffer ahead (`AmbientPlayer.cs`).
+  (`AudioStreaming.cs`, and `OccasionalPlayer.cs` for the occasional sound), the ambient sound a
+  prebuffer ahead (`AmbientPlayer.cs`).
   [`devices.md`](devices.md) has the details.
 - **HTTP**: the web host's routes, which the app and Jenkins call: `/api/ambient-tracks` and
   `/api/app-releases` behind a Keycloak bearer token and a client role (`TrackEndpoints.cs`,
@@ -108,7 +109,8 @@ data directory of its own, and only the settings the harness gives it, which `se
 overrides by their environment variable names, so ChatGPT is off. It drives the server as the
 devices, Home Assistant, the app and Jenkins do, through the parts in
 `IntercomServer.Tests/Harness/`: HTTP through `ServerHarness.SendAsync`, on the port the web host
-bound, and what the server publishes over MQTT through `ServerHarness.ObserveAsync`. Test classes
+bound, what the server publishes over MQTT through `ServerHarness.ObserveAsync`, and what it logs
+through `ServerLog.Capture()`, which holds the log of the servers the test starts. Test classes
 run in parallel, and a timing pin joins `PacingTests`, a collection that runs alone. Nothing marks
 a message handled, so a check that something was *not* sent stands on a later positive
 observation: a control device the same sound reached, or `ServerHarness.AssertSentNoCommandAsync`.

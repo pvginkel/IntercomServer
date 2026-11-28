@@ -44,8 +44,9 @@ from environment variables (same style as the existing `MQTT_*` settings):
 | `CHATGPT_DEBUG_AUDIO_DIR` | no | — | Debugging only: when set, the audio received from OpenAI is also written to WAV files in this directory (the raw 24 kHz stream and the stream sent to the device, at its rate). |
 
 The system prompt may include the placeholder **`{NOW}`**, which is replaced at the start of
-each conversation with the current date and time as a natural, culture-specific long
-date + time (with `CHATGPT_LOCALE=nl-NL`, a Dutch-formatted date like *"… 7 juni 2026 15:45"*).
+each conversation with the current date and time on the server's local clock, the time zone
+`TZ` names, as a natural, culture-specific long date + time
+(with `CHATGPT_LOCALE=nl-NL`, a Dutch-formatted date like *"… 7 juni 2026 15:45"*).
 It is substituted per conversation, so the time is always current rather than frozen at startup.
 
 The prompt may also include **`{MEMORIES}`**, replaced (per conversation) with a Markdown

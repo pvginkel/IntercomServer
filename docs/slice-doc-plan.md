@@ -11,6 +11,12 @@ whole diff, in one pass.
      the microphone, the doorbell's reach, what a device is sent (its format, packets and
      counter), the built-in sounds and FFmpeg, and their environment variables. A slice that
      changes any of them updates it.
+   - [`ambient-sound.md`](ambient-sound.md), the ambient player: a playback's start, decode,
+     level, loop and lead, its stops and its pause, the Home Assistant switch, the device routes,
+     and their environment variables. A slice that changes any of them updates it.
+   - [`occasional-sound.md`](occasional-sound.md), the occasional player: its wait and window,
+     the round of tracks, the speakers and when one is idle, the sound and how it gives way, and
+     their environment variables. A slice that changes any of them updates it.
    - [`CHATGPT_MCP.md`](CHATGPT_MCP.md), the ChatGPT bridge: how a conversation starts and ends,
      its environment variables, the prompt placeholders, the MCP server configuration and the
      memory store. A slice that changes any of them updates it.

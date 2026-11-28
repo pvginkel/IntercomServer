@@ -2,8 +2,9 @@
 
 How the server finds its devices, what it reads from them and sends them, and which devices the
 doorbell and a call reach. The ChatGPT conversation a device can hold is in
-[`CHATGPT_MCP.md`](CHATGPT_MCP.md), and the ambient sound and its Home Assistant switch in
-[`ambient-sound.md`](ambient-sound.md).
+[`CHATGPT_MCP.md`](CHATGPT_MCP.md), the ambient sound and its Home Assistant switch in
+[`ambient-sound.md`](ambient-sound.md), and the occasional sound in
+[`occasional-sound.md`](occasional-sound.md).
 
 ## Finding devices
 
@@ -49,7 +50,7 @@ ToiletAutomation device, which has no microphone and no `enabled`, gets the door
 ## What a device is sent
 
 Everything the server sends a device, the doorbell, the ring, the rejected tone, a ChatGPT
-reply and the ambient sound, is PCM in the format the device advertises as `audio_formats.out`,
+reply, the ambient sound and the occasional sound, is PCM in the format the device advertises as `audio_formats.out`,
 when that is mono 16-bit at 8 to 192 kHz. A device that advertises no `out`, or one outside that,
 or no endpoint the server can parse, is sent no sound, and the server logs a warning naming it.
 
@@ -67,7 +68,9 @@ or no endpoint the server can parse, is sent no sound, and the server logs a war
 - **A playback per device.** A sound started on some devices replaces what those devices were
   playing, and nothing else. A ChatGPT reply is a stream of its own, so a doorbell plays beside
   it, both on the device's counter. The ambient sound is a stream of its own too, and pauses
-  while any of the others plays to the device.
+  while any of the others plays to the device. The occasional sound is one as well, sent only
+  to a device that plays none of the others and takes no part in a call, and it ends as one of
+  them or a call comes to the device ([`occasional-sound.md`](occasional-sound.md)).
 
 ## The sounds
 
