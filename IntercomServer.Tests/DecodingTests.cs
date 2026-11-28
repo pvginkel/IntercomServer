@@ -307,7 +307,9 @@ public sealed class DecodingTests
 
         // A decode that waited on an FFmpeg it did not kill would wait for good: FFmpeg blocks on
         // an output nobody reads once the decode is abandoned. The bound fails this test instead.
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => decoding.WaitAsync(Timeouts.Observe));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            decoding.WaitAsync(Timeouts.Observe, TestContext.Current.CancellationToken)
+        );
         Assert.Empty(ffmpeg.Processes());
     }
 
