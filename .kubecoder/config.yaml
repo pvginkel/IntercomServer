@@ -77,3 +77,7 @@ secrets:
   # app's own names its in-process server would log in with the prd ones.
   INTERCOM_TEST_MQTT_USERNAME: mosquitto-username
   INTERCOM_TEST_MQTT_PASSWORD: mosquitto-password
+  # The OpenAI key for live sessions started from here, under its own name for
+  # the same reason: as OPENAI_API_KEY it would switch ChatGPT on in any server
+  # started in this environment.
+  INTERCOM_TEST_OPENAI_API_KEY: openai-api-key
