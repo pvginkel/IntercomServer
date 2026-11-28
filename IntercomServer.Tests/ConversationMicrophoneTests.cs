@@ -202,6 +202,50 @@ public sealed class ConversationMicrophoneTests
         Assert.False(gate.IsOpen);
     }
 
+    [Fact]
+    public void Packets_whose_size_does_not_divide_the_delay_pass_in_place_with_no_splice()
+    {
+        var gate = Gate();
+
+        // Packets of 15, 25, 35, 21 and 29 ms in turn, as the intercom's sends vary: quiet, speech
+        // in packets 12 to 21, then quiet. No sample's value recurs within 900 samples, so audio
+        // repeated or shifted in the stream shows.
+        int[] sizes = [240, 400, 560, 336, 464];
+        var starts = new List<int> { 0 };
+        for (var packet = 0; packet < 40; packet++)
+            starts.Add(starts[^1] + sizes[packet % sizes.Length]);
+
+        var stream = new short[starts[^1]];
+        for (var packet = 0; packet < 40; packet++)
+        {
+            for (var sample = starts[packet]; sample < starts[packet + 1]; sample++)
+            {
+                var magnitude = (packet is >= 12 and < 22 ? 2000 : 0) + sample % 900;
+                stream[sample] = (short)(sample % 2 == 0 ? magnitude : -magnitude);
+            }
+        }
+
+        var input = Enumerable
+            .Range(0, 40)
+            .Select(packet => Samples(stream.AsSpan(starts[packet]..starts[packet + 1])))
+            .ToList();
+        var output = input.Select(packet => gate.Process(packet)).ToList();
+
+        // The gate opens on packet 14, the third of speech, whose run reaches the attack time of
+        // 60 ms (1,360 samples), and closes on packet 29, the eighth quiet one, whose run reaches
+        // the hold of 200 ms (3,360 samples). What it hands on runs its 140 ms of attack and
+        // pre-roll behind the microphone, and from the packet that opens it the 140 ms before
+        // that packet pass too.
+        const int delay = 2240;
+        var expected = new short[stream.Length];
+        for (var sample = starts[14] - delay; sample < starts[30]; sample++)
+            expected[sample + delay] = stream[sample];
+
+        Assert.Equal(input.Select(packet => packet.Length), output.Select(packet => packet.Length));
+        Assert.Equal(Samples(expected), output.SelectMany(packet => packet).ToArray());
+        Assert.False(gate.IsOpen);
+    }
+
     // A threshold of 1000, an attack time of 60 ms, a hold of 200 ms and a pre-roll of 80 ms.
     private static MicrophoneGate Gate() => new(SampleRate, 1000, 60, 200, 80);
 
@@ -215,6 +259,15 @@ public sealed class ConversationMicrophoneTests
                 bytes.AsSpan(sample * 2),
                 (short)(sample % 2 == 0 ? amplitude : -amplitude)
             );
+        return bytes;
+    }
+
+    // 16-bit samples as little-endian PCM.
+    private static byte[] Samples(ReadOnlySpan<short> samples)
+    {
+        var bytes = new byte[samples.Length * 2];
+        for (var sample = 0; sample < samples.Length; sample++)
+            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(sample * 2), samples[sample]);
         return bytes;
     }
 
