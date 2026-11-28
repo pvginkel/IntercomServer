@@ -128,9 +128,8 @@ relations:
     boundBy: "env:KEYCLOAK_ISSUER"
 
   # OpenAI API (owned by the architecture producer): the ChatGPT voice-assistant
-  # bridge consumes it at hardcoded base URLs, the Live API through a WebSocket
-  # client of its own and the Responses API through the official OpenAI SDK, so
-  # there is no deploy-time endpoint to bind — no boundBy.
+  # bridge consumes its Live API at a hardcoded base URL, through a WebSocket
+  # client of its own, so there is no deploy-time endpoint to bind — no boundBy.
   - id: rel:openai-serves-intercom-server
     source: svc:openai-api,b4e2a983-5c32-4ed1-94a1-6231a2112ccb
     target: app:intercom-server,c313fb20-b8df-4f6c-be1b-23af65e26705

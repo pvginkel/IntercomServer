@@ -231,14 +231,15 @@ internal partial class Program
                         BackendModel = env("CHATGPT_BACKEND_MODEL") is { Length: > 0 } backendModel
                             ? backendModel
                             : new ChatGptConfiguration().BackendModel,
-                        WebSearchModel = env("CHATGPT_WEB_SEARCH_MODEL") is { Length: > 0 } searchModel
-                            ? searchModel
-                            : "gpt-5.5",
                         Voice = env("CHATGPT_VOICE") is { Length: > 0 } voice ? voice : "marin",
                         Locale = env("CHATGPT_LOCALE"),
                         Instructions = ResolveFileOrDefault(
                             "CHATGPT_INSTRUCTIONS_FILE",
                             new ChatGptConfiguration().Instructions
+                        ),
+                        BackendInstructions = ResolveFileOrDefault(
+                            "CHATGPT_BACKEND_INSTRUCTIONS_FILE",
+                            new ChatGptConfiguration().BackendInstructions
                         ),
                         // Required when the feature is enabled; ChatGptConfiguration.Validate enforces it.
                         CloseOutPrompt = ResolveFileOrDefault("CHATGPT_CLOSE_OUT_PROMPT_FILE", ""),
@@ -295,7 +296,6 @@ internal partial class Program
                 ));
                 services.AddSingleton<AudioEndpointResolver>();
                 services.AddSingleton<McpToolRegistry>();
-                services.AddSingleton<WebSearchTool>();
                 services.AddSingleton<MemoryStore>();
                 services.AddSingleton<ConversationCloser>();
                 services.AddSingleton<ConversationManager>();

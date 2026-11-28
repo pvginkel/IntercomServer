@@ -11,8 +11,12 @@ namespace IntercomServer.ChatGpt;
 /// authenticated with the server's API key, which never leaves the server. No OpenAI SDK for .NET
 /// speaks Live. A session starts with what Live fixes for its whole life (<see cref="LiveSessionOptions"/>),
 /// then takes the microphone through <see cref="AppendInputAudioAsync"/> and hands on what OpenAI
-/// sends through <see cref="ReceiveAllAsync"/>, which one reader takes. Sends may come from any
-/// thread; they go out one at a time.
+/// sends through <see cref="ReceiveAllAsync"/>, which one reader takes. The backend the session
+/// delegates to calls the bridge's functions (<see cref="LiveFunctionCall"/>) and its tool search
+/// (<see cref="LiveToolSearch"/>); the bridge answers each through
+/// <see cref="SubmitFunctionOutputAsync"/> or <see cref="SubmitToolSearchOutputAsync"/>, and resumes
+/// the backend through <see cref="ContinueAsync"/>. Sends may come from any thread; they go out one
+/// at a time.
 /// </summary>
 internal sealed class LiveSession : IDisposable
 {
@@ -98,7 +102,12 @@ internal sealed class LiveSession : IDisposable
                 ["delegation"] = new JsonObject
                 {
                     ["type"] = "responses",
-                    ["responses"] = new JsonObject { ["model"] = options.BackendModel },
+                    ["responses"] = new JsonObject
+                    {
+                        ["model"] = options.BackendModel,
+                        ["instructions"] = options.BackendInstructions,
+                        ["tools"] = ToolsJson(options.BackendTools),
+                    },
                 },
                 ["input"] = new JsonArray(
                     new JsonObject
@@ -123,6 +132,56 @@ internal sealed class LiveSession : IDisposable
             },
             cancellationToken
         );
+
+    /// <summary>Answers the backend's function call <paramref name="callId"/> with <paramref name="output"/>.</summary>
+    public Task SubmitFunctionOutputAsync(string callId, string output, CancellationToken cancellationToken) =>
+        SendLockedAsync(FunctionOutputMessage(callId, output), cancellationToken);
+
+    /// <summary>Resumes the backend once every call of its response is answered.</summary>
+    public Task ContinueAsync(CancellationToken cancellationToken) =>
+        SendLockedAsync(ContinueMessage(), cancellationToken);
+
+    /// <summary>
+    /// Answers the backend's tool search <paramref name="callId"/> with the <paramref name="tools"/>
+    /// it found, which the backend can call from then on.
+    /// </summary>
+    public Task SubmitToolSearchOutputAsync(
+        string callId,
+        IEnumerable<BackendTool> tools,
+        CancellationToken cancellationToken
+    ) => SendLockedAsync(ToolSearchOutputMessage(callId, tools), cancellationToken);
+
+    /// <summary>The <c>response.item.create</c> event that answers a function call.</summary>
+    internal static JsonObject FunctionOutputMessage(string callId, string output) =>
+        new()
+        {
+            ["type"] = "response.item.create",
+            ["item"] = new JsonObject
+            {
+                ["type"] = "function_call_output",
+                ["call_id"] = callId,
+                ["output"] = output,
+            },
+        };
+
+    /// <summary>The <c>response.create</c> event that resumes the backend.</summary>
+    internal static JsonObject ContinueMessage() => new() { ["type"] = "response.create" };
+
+    /// <summary>The <c>response.item.create</c> event that answers a tool search.</summary>
+    internal static JsonObject ToolSearchOutputMessage(string callId, IEnumerable<BackendTool> tools) =>
+        new()
+        {
+            ["type"] = "response.item.create",
+            ["item"] = new JsonObject
+            {
+                ["type"] = "tool_search_output",
+                ["call_id"] = callId,
+                ["execution"] = "client",
+                ["tools"] = ToolsJson(tools),
+            },
+        };
+
+    private static JsonArray ToolsJson(IEnumerable<BackendTool> tools) => [.. tools.Select(tool => tool.ToJson())];
 
     /// <summary>
     /// Asks OpenAI to close the session. <see cref="ReceiveAllAsync"/> ends once it has, with
@@ -216,8 +275,51 @@ internal sealed class LiveSession : IDisposable
                 OptionalString(root.GetProperty("error"), "message")
             ),
             "session.closed" => new LiveClosed(OptionalString(root, "reason")),
+            "response.event" => ParseBackendEvent(root),
             _ => new LiveOther(type, root.GetRawText()),
         };
+    }
+
+    // A response.event wraps an event of the backend's Responses stream. A call is read from its
+    // finished output item, the one event that carries its id and arguments.
+    private static LiveEvent ParseBackendEvent(JsonElement root)
+    {
+        var backend = root.GetProperty("event");
+        switch (backend.GetProperty("type").GetString())
+        {
+            case "response.output_item.done":
+                var item = backend.GetProperty("item");
+                switch (OptionalString(item, "type"))
+                {
+                    case "function_call":
+                        return new LiveFunctionCall(
+                            item.GetProperty("call_id").GetString()!,
+                            item.GetProperty("name").GetString()!,
+                            item.GetProperty("arguments").GetString()!
+                        );
+                    case "tool_search_call" when OptionalString(item, "execution") == "client":
+                        return new LiveToolSearch(
+                            item.GetProperty("call_id").GetString()!,
+                            item.GetProperty("arguments").GetRawText()
+                        );
+                    case "web_search_call"
+                        when item.TryGetProperty("action", out var action)
+                            && OptionalString(action, "type") == "search":
+                        return new LiveWebSearch(action.GetProperty("query").GetString()!);
+                }
+                break;
+
+            case "response.completed" or "response.failed" or "response.incomplete":
+                var response = backend.GetProperty("response");
+                return new LiveResponseDone(
+                    response.GetProperty("status").GetString()!,
+                    response.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
+                        ? OptionalString(error, "message")
+                        : null
+                );
+        }
+
+        return new LiveOther(root.GetProperty("type").GetString()!, root.GetRawText());
     }
 
     private static string? OptionalString(JsonElement element, string name) =>
@@ -232,6 +334,8 @@ internal sealed class LiveSession : IDisposable
 /// <param name="SampleRate">The PCM rate of the session's audio, both ways (<see cref="LiveSession.RateFor"/>).</param>
 /// <param name="Voice">The model's voice.</param>
 /// <param name="BackendModel">The model the session delegates to through Responses delegation.</param>
+/// <param name="BackendInstructions">The backend model's instructions.</param>
+/// <param name="BackendTools">The backend's tools at the start; its tool search adds to them.</param>
 /// <param name="Greeting">A developer message in the session's startup input.</param>
 internal sealed record LiveSessionOptions(
     string Model,
@@ -239,6 +343,8 @@ internal sealed record LiveSessionOptions(
     int SampleRate,
     string Voice,
     string BackendModel,
+    string BackendInstructions,
+    IReadOnlyList<BackendTool> BackendTools,
     string Greeting
 );
 
@@ -265,6 +371,28 @@ internal sealed record LiveError(string? Code, string? Message) : LiveEvent;
 
 /// <summary><c>session.closed</c>: the session is over.</summary>
 internal sealed record LiveClosed(string? Reason) : LiveEvent;
+
+/// <summary>
+/// The backend called the bridge's function <paramref name="Name"/>. Its <paramref name="Arguments"/>
+/// are a JSON string; <see cref="LiveSession.SubmitFunctionOutputAsync"/> answers it by <paramref name="CallId"/>.
+/// </summary>
+internal sealed record LiveFunctionCall(string CallId, string Name, string Arguments) : LiveEvent;
+
+/// <summary>
+/// The backend called the bridge's tool search (<see cref="ClientToolSearch"/>) with
+/// <paramref name="Arguments"/>, a JSON object; <see cref="LiveSession.SubmitToolSearchOutputAsync"/>
+/// answers it by <paramref name="CallId"/>.
+/// </summary>
+internal sealed record LiveToolSearch(string CallId, string Arguments) : LiveEvent;
+
+/// <summary>The backend searched the web for <paramref name="Query"/>, through OpenAI's hosted web search.</summary>
+internal sealed record LiveWebSearch(string Query) : LiveEvent;
+
+/// <summary>
+/// A response of the backend ended, <paramref name="Status"/> <c>completed</c>, <c>failed</c> or
+/// <c>incomplete</c>, its calls all made before it.
+/// </summary>
+internal sealed record LiveResponseDone(string Status, string? Error) : LiveEvent;
 
 /// <summary>An event the bridge does not act on.</summary>
 internal sealed record LiveOther(string Type, string Json) : LiveEvent;

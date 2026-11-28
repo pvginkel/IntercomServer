@@ -10,6 +10,8 @@ namespace IntercomServer.Tests;
 /// gate's times must not be negative, which a server with ChatGPT on checks at its start, and the
 /// gate opens at an RMS of 500 held for 60 ms and closes after 500 ms below it by default. The
 /// voice runs on gpt-live-1.1 and delegates to gpt-6-luna unless the settings name other models.
+/// The backend's prompt is read from its own file, and both prompts have their placeholders filled
+/// in per conversation.
 /// </summary>
 public sealed class ChatGptSettingsTests
 {
@@ -37,6 +39,46 @@ public sealed class ChatGptSettingsTests
         var configuration = harness.Services.GetRequiredService<ChatGptConfiguration>();
 
         Assert.Equal(("gpt-live-1", "gpt-6-sol"), (configuration.Model, configuration.BackendModel));
+    }
+
+    [Fact]
+    public async Task The_backend_s_prompt_is_read_from_its_file_and_both_prompts_have_their_placeholders_filled_in()
+    {
+        var directory = Directory.CreateTempSubdirectory("intercom-server-tests-").FullName;
+        try
+        {
+            var voicePrompt = Path.Combine(directory, "voice.md");
+            var backendPrompt = Path.Combine(directory, "backend.md");
+            await File.WriteAllTextAsync(voicePrompt, "Stem op {NOW} via {DEVICE_NAME}: {MEMORIES}", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(backendPrompt, "Backend op {NOW} via {DEVICE_NAME}: {MEMORIES}", TestContext.Current.CancellationToken);
+
+            await using var harness = await ServerHarness.StartAsync(
+                new Dictionary<string, string?>
+                {
+                    ["CHATGPT_INSTRUCTIONS_FILE"] = voicePrompt,
+                    ["CHATGPT_BACKEND_INSTRUCTIONS_FILE"] = backendPrompt,
+                }
+            );
+
+            var options = Conversation.SessionOptions(
+                harness.Services.GetRequiredService<ChatGptConfiguration>(),
+                16000,
+                new PromptValues("maandag 30 november", "Keuken", "- [Thee](thee.md)"),
+                []
+            );
+
+            Assert.Equal(
+                (
+                    "Stem op maandag 30 november via Keuken: - [Thee](thee.md)",
+                    "Backend op maandag 30 november via Keuken: - [Thee](thee.md)"
+                ),
+                (options.Instructions, options.BackendInstructions)
+            );
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

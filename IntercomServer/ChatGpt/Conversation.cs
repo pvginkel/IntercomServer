@@ -21,9 +21,21 @@ namespace IntercomServer.ChatGpt;
 /// intercom's microphone goes in unresampled. The model's audio, at the session's rate, is
 /// resampled to the device's output format where that differs, and paced back to the device over
 /// UDP via <see cref="AudioSender"/>.
+///
+/// The session delegates to a backend model, which runs the tools: OpenAI's hosted web search,
+/// and as function tools that the bridge executes, <c>end_conversation</c>, the memory tools and
+/// the MCP servers' tools, which the backend loads on demand through a tool search the bridge
+/// answers. The MCP servers stay the bridge's alone.
 /// </summary>
 internal sealed class Conversation
 {
+    private const string EndConversationTool = "end_conversation";
+
+    private static readonly FunctionTool EndConversation = new(
+        EndConversationTool,
+        "End the conversation and hang up. Call this when the user says goodbye or no longer needs assistance."
+    );
+
     // Live has the model speak first on a developer message in the session's startup input; it
     // does not guarantee that it will.
     private const string Greeting =
@@ -64,6 +76,14 @@ internal sealed class Conversation
     private LiveSession? _session;
 
     private int _closingRaised;
+
+    // The answers to the calls of the backend's current response, touched only by the receive
+    // loop. The turn is continued once they are all sent and the response has ended.
+    private readonly List<Task> _calls = new();
+
+    // Set when the backend calls end_conversation: the conversation ends once that response has
+    // ended and its calls are answered, and the turn is not continued.
+    private volatile bool _endRequested;
 
     // Completed once the receive loop has stopped: the session is gone.
     private readonly TaskCompletionSource _sessionEnded =
@@ -320,6 +340,26 @@ internal sealed class Conversation
                         _heard.Add(transcript.Delta);
                         break;
 
+                    case LiveFunctionCall call:
+                        _calls.Add(AnswerCallAsync(session, call, token));
+                        break;
+
+                    case LiveToolSearch search:
+                        _calls.Add(AnswerToolSearchAsync(session, search, token));
+                        break;
+
+                    case LiveWebSearch search:
+                        Logger.Information(
+                            "The backend searched the web for {Device}: {Query}",
+                            Device.DeviceId,
+                            search.Query
+                        );
+                        break;
+
+                    case LiveResponseDone done:
+                        OnBackendResponseDone(session, done, token);
+                        break;
+
                     case LiveError error:
                         Logger.Error(
                             "OpenAI Live error: {Code} {Message}",
@@ -349,6 +389,106 @@ internal sealed class Conversation
         finally
         {
             OnReceiveLoopEnded();
+        }
+    }
+
+    // Runs the backend's function call and answers it. A failing tool is answered with its error,
+    // so the backend never waits on an answer.
+    private async Task AnswerCallAsync(LiveSession session, LiveFunctionCall call, CancellationToken token)
+    {
+        string output;
+        if (call.Name == EndConversationTool)
+        {
+            Logger.Information("Model requested to end the conversation with {Device}.", Device.DeviceId);
+            _endRequested = true;
+            output = "Goodbye.";
+        }
+        else
+        {
+            Logger.Information("Model called tool {Tool} with {Arguments}", call.Name, call.Arguments);
+            try
+            {
+                output = _memory.Handles(call.Name)
+                    ? await _memory.CallAsync(call.Name, call.Arguments, token)
+                    : await _mcpLease.CallAsync(call.Name, call.Arguments, token);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested)
+            {
+                Logger.Error(ex, "Tool {Tool} failed", call.Name);
+                output = $"The tool failed: {ex.Message}";
+            }
+        }
+
+        await session.SubmitFunctionOutputAsync(call.CallId, output, token);
+    }
+
+    // Hands the backend the tools of the MCP servers its tool search names. It sees them on its
+    // next response, the turn's continuation, and keeps them for the rest of the conversation.
+    private async Task AnswerToolSearchAsync(LiveSession session, LiveToolSearch search, CancellationToken token)
+    {
+        var found = _mcpLease.Search(search.Arguments);
+        if (found.Servers.Count == 0)
+            Logger.Warning(
+                "The backend's tool search for {Device} named no MCP server: {Arguments}",
+                Device.DeviceId,
+                search.Arguments
+            );
+        else
+            Logger.Information(
+                "Loading MCP server(s) {Servers} for {Device}.",
+                found.Servers,
+                Device.DeviceId
+            );
+
+        await session.SubmitToolSearchOutputAsync(search.CallId, found.Tools, token);
+    }
+
+    // A backend response that made calls is continued once, after it has ended and every call is
+    // answered: a continuation per answer would start a response each.
+    private void OnBackendResponseDone(LiveSession session, LiveResponseDone done, CancellationToken token)
+    {
+        if (done.Status != "completed")
+            Logger.Warning(
+                "The backend's response for {Device} ended {Status}: {Error}",
+                Device.DeviceId,
+                done.Status,
+                done.Error
+            );
+
+        if (_calls.Count == 0)
+            return;
+
+        Task[] calls = [.. _calls];
+        _calls.Clear();
+        _ = ContinueTurnAsync(session, calls, token);
+    }
+
+    private async Task ContinueTurnAsync(LiveSession session, Task[] calls, CancellationToken token)
+    {
+        try
+        {
+            await Task.WhenAll(calls);
+
+            if (_endRequested)
+            {
+                End();
+                return;
+            }
+
+            Logger.Debug(
+                "Continuing the backend's turn for {Device} after {Calls} call(s).",
+                Device.DeviceId,
+                calls.Length
+            );
+            await session.ContinueAsync(token);
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            // Conversation is ending.
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "The backend's turn failed for device {Device}", Device.DeviceId);
         }
     }
 
@@ -457,28 +597,50 @@ internal sealed class Conversation
         }
     }
 
+    // Done per conversation so the current date/time is fresh rather than frozen at server startup.
     private LiveSessionOptions BuildSessionOptions() =>
-        new(
-            _configuration.Model,
-            BuildInstructions(),
+        SessionOptions(
+            _configuration,
             _sessionRate,
-            _configuration.Voice,
-            _configuration.BackendModel,
+            new PromptValues(
+                DateTime.Now.ToString("f", ResolveCulture(_configuration.Locale)),
+                Device.Configuration?.Device?.Name ?? Device.DeviceId,
+                _memory.RenderMemoriesList()
+            ),
+            BackendTools(_mcpLease, _memory)
+        );
+
+    /// <summary>
+    /// What a conversation's session starts with: both models' instructions with their placeholders
+    /// filled in from <paramref name="values"/>, and the backend's <paramref name="tools"/>.
+    /// </summary>
+    internal static LiveSessionOptions SessionOptions(
+        ChatGptConfiguration configuration,
+        int sessionRate,
+        PromptValues values,
+        IReadOnlyList<BackendTool> tools
+    ) =>
+        new(
+            configuration.Model,
+            values.FillIn(configuration.Instructions),
+            sessionRate,
+            configuration.Voice,
+            configuration.BackendModel,
+            values.FillIn(configuration.BackendInstructions),
+            tools,
             Greeting
         );
 
-    // Substitutes dynamic placeholders in the instructions. Done per conversation so the
-    // current date/time is fresh rather than frozen at server startup.
-    private string BuildInstructions()
+    /// <summary>
+    /// The backend's tools at the start: the hosted web search, <c>end_conversation</c>, the
+    /// memory tools and the tool search over the MCP servers, where a server has tools.
+    /// </summary>
+    internal static IReadOnlyList<BackendTool> BackendTools(McpLease mcp, MemoryStore memory)
     {
-        var culture = ResolveCulture(_configuration.Locale);
-        var now = DateTime.Now.ToString("f", culture);
-        var deviceName = Device.Configuration?.Device?.Name ?? Device.DeviceId;
-
-        return _configuration
-            .Instructions.Replace("{NOW}", now)
-            .Replace("{MEMORIES}", _memory.RenderMemoriesList())
-            .Replace("{DEVICE_NAME}", deviceName);
+        List<BackendTool> tools = [new HostedWebSearch(), EndConversation, .. memory.GetTools()];
+        if (mcp.GetToolSearch() is { } search)
+            tools.Add(search);
+        return tools;
     }
 
     private static CultureInfo ResolveCulture(string? locale)
@@ -500,4 +662,14 @@ internal sealed class Conversation
             return CultureInfo.CurrentCulture;
         }
     }
+}
+
+/// <summary>What a conversation fills the prompts' placeholders with.</summary>
+/// <param name="Now">The <c>{NOW}</c>: the date and time, in the configured locale.</param>
+/// <param name="DeviceName">The <c>{DEVICE_NAME}</c>: the intercom's name.</param>
+/// <param name="Memories">The <c>{MEMORIES}</c>: the list of the memories' titles.</param>
+internal sealed record PromptValues(string Now, string DeviceName, string Memories)
+{
+    public string FillIn(string prompt) =>
+        prompt.Replace("{NOW}", Now).Replace("{MEMORIES}", Memories).Replace("{DEVICE_NAME}", DeviceName);
 }

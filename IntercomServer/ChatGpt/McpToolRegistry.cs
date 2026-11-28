@@ -1,26 +1,23 @@
-// RealtimeFunctionTool comes from the experimental OpenAI Realtime API (OPENAI002).
-#pragma warning disable OPENAI002
-
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using OpenAI.Realtime;
 using Serilog;
 
 namespace IntercomServer.ChatGpt;
 
 /// <summary>
 /// Discovers the tools exposed by the configured remote (HTTP/SSE) MCP servers and exposes
-/// them to the OpenAI Realtime session. Tool calls coming back from the model are executed
-/// here against the owning MCP server — the servers themselves are never exposed to OpenAI
-/// or the public internet.
+/// them to the backend of the OpenAI Live session as function tools. Tool calls coming back from
+/// the model are executed here against the owning MCP server — the servers themselves are never
+/// exposed to OpenAI or the public internet.
 ///
-/// Tools are loaded <b>on demand</b> to keep the session's context small: rather than handing
-/// the model every tool up front (hundreds, once a few servers are configured), each server is
-/// exposed as a single <c>use_&lt;server&gt;</c> selector tool. When the model calls a selector,
-/// the owning <see cref="Conversation"/> adds that one server's actual tools to the live session.
-/// This trades one extra round-trip per server for a dramatically smaller baseline tool set.
+/// Tools are loaded <b>on demand</b> to keep the backend's context small: rather than handing
+/// the model every tool up front (hundreds, once a few servers are configured), the servers are
+/// exposed through one tool search the bridge answers itself (<see cref="GetToolSearch"/>). The
+/// backend names the servers whose tools it needs, and <see cref="Search"/> hands it their tools.
+/// This trades one extra round-trip for a dramatically smaller baseline tool set.
 ///
 /// Tools are discovered once at startup (each discovery connection is closed immediately).
 /// Execution connections are opened lazily and kept alive only while at least one conversation
@@ -41,18 +38,13 @@ internal sealed class McpToolRegistry(ChatGptConfiguration configuration)
     private static readonly JsonSerializerOptions JsonOptions =
         new() { PropertyNameCaseInsensitive = true };
 
-    private static readonly BinaryData NoParameters = BinaryData.FromString(
-        """{"type":"object","properties":{},"additionalProperties":false}"""
-    );
-
     // Keyed by the namespaced function name (<server>_<tool>); used to execute a model tool call.
     private readonly Dictionary<string, RegisteredTool> _tools = new();
 
-    // Per-server view used for on-demand loading: the selector ("use_<server>") and the server's
-    // tools. Populated once at startup; read-only thereafter.
+    // Per-server view used for on-demand loading: what the server is for and its tools. Populated
+    // once at startup; read-only thereafter.
     private readonly List<ServerEntry> _servers = new();
     private readonly Dictionary<string, ServerEntry> _serversByName = new();
-    private readonly Dictionary<string, string> _selectorToServer = new();
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Task<McpClient>> _connections = new();
@@ -62,15 +54,10 @@ internal sealed class McpToolRegistry(ChatGptConfiguration configuration)
         McpServerConfig Server,
         string ToolName,
         string Description,
-        BinaryData Parameters
+        JsonElement Parameters
     );
 
-    private sealed record ServerEntry(
-        string Name,
-        string SelectorName,
-        string SelectorDescription,
-        List<RegisteredTool> Tools
-    );
+    private sealed record ServerEntry(string Name, string Summary, List<RegisteredTool> Tools);
 
     public async Task InitializeAsync()
     {
@@ -111,8 +98,8 @@ internal sealed class McpToolRegistry(ChatGptConfiguration configuration)
         }
 
         Logger.Information(
-            "Registered {Tools} MCP tool(s) across {Servers} server(s); exposed as {Selectors} "
-                + "on-demand loader(s).",
+            "Registered {Tools} MCP tool(s) across {Servers} server(s); {Searchable} of them found "
+                + "through the tool search.",
             _tools.Count,
             servers.Count,
             _servers.Count
@@ -139,7 +126,7 @@ internal sealed class McpToolRegistry(ChatGptConfiguration configuration)
                 server,
                 tool.Name,
                 tool.Description,
-                BinaryData.FromString(tool.JsonSchema.GetRawText())
+                tool.JsonSchema.Clone()
             );
 
             if (!_tools.TryAdd(functionName, registered))
@@ -160,39 +147,26 @@ internal sealed class McpToolRegistry(ChatGptConfiguration configuration)
 
         if (serverTools.Count == 0)
         {
-            Logger.Information("MCP server {Server} exposed no tools; no loader added.", server.Name);
+            Logger.Information("MCP server {Server} exposed no tools; the tool search leaves it out.", server.Name);
             return;
         }
 
-        var selectorName = MakeFunctionName("use", server.Name);
-        if (_serversByName.ContainsKey(server.Name) || !_selectorToServer.TryAdd(selectorName, server.Name))
+        var entry = new ServerEntry(server.Name, BuildSummary(server, serverTools), serverTools);
+        if (!_serversByName.TryAdd(server.Name, entry))
         {
-            Logger.Warning(
-                "Duplicate MCP server name or selector {Selector}; skipping its loader.",
-                selectorName
-            );
+            Logger.Warning("Duplicate MCP server name {Server}; the tool search leaves it out.", server.Name);
             return;
         }
 
-        var entry = new ServerEntry(
-            server.Name,
-            selectorName,
-            BuildSelectorDescription(server, serverTools),
-            serverTools
-        );
         _servers.Add(entry);
-        _serversByName[server.Name] = entry;
     }
 
-    // The description the model sees for a server's "use_<server>" loader. A per-server
-    // description in the config makes routing far more reliable than the bare name; when it is
-    // absent we fall back to the name itself. We also list the server's tool names so the model can
-    // route on the concrete capabilities, not just the prose summary. Only the names are listed —
-    // not their schemas, whose token cost is exactly what on-demand loading exists to defer.
-    private static string BuildSelectorDescription(
-        McpServerConfig server,
-        IReadOnlyList<RegisteredTool> tools
-    )
+    // What the tool search tells the model about a server. A per-server description in the config
+    // makes routing far more reliable than the bare name; when it is absent we fall back to the name
+    // itself. We also list the server's tool names so the model can route on the concrete
+    // capabilities, not just the prose summary. Only the names are listed — not their schemas, whose
+    // token cost is exactly what on-demand loading exists to defer.
+    private static string BuildSummary(McpServerConfig server, IReadOnlyList<RegisteredTool> tools)
     {
         var what = string.IsNullOrWhiteSpace(server.Description)
             ? $"the '{server.Name}' integration"
@@ -200,9 +174,7 @@ internal sealed class McpToolRegistry(ChatGptConfiguration configuration)
 
         var names = string.Join(", ", tools.Select(t => t.ToolName));
 
-        return $"Load the tools for {what}. You must call this before you can use any "
-            + $"'{server.Name}' tools; calling it makes these tool(s) available to "
-            + $"call: {names}.";
+        return $"- {server.Name}: {what}. Its tools: {names}.";
     }
 
     /// <summary>
@@ -243,52 +215,90 @@ internal sealed class McpToolRegistry(ChatGptConfiguration configuration)
     }
 
     /// <summary>
-    /// Builds the one-per-server <c>use_&lt;server&gt;</c> selector tools that are always present in a
-    /// session. Calling one loads that server's actual tools (see <see cref="GetServerTools"/>).
+    /// The tool search over the servers, always among the backend's tools, or null when no server
+    /// has tools. The backend calls it with the names of the servers whose tools it needs, and
+    /// <see cref="Search"/> answers it.
     /// </summary>
-    internal IEnumerable<RealtimeFunctionTool> GetServerSelectorTools()
+    internal ClientToolSearch? GetToolSearch()
     {
-        foreach (var entry in _servers)
+        if (_servers.Count == 0)
+            return null;
+
+        var description =
+            "Loads the tools of the house's integrations. You must load an integration's tools before "
+            + "you can call any of them; they stay loaded for the rest of the conversation. The "
+            + "integrations:\n"
+            + string.Join("\n", _servers.Select(entry => entry.Summary));
+
+        var parameters = new JsonObject
         {
-            yield return new RealtimeFunctionTool(entry.SelectorName)
+            ["type"] = "object",
+            ["properties"] = new JsonObject
             {
-                FunctionDescription = entry.SelectorDescription,
-                FunctionParameters = NoParameters,
-            };
-        }
+                ["servers"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "The integrations whose tools to load.",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JsonArray([.. _servers.Select(entry => JsonValue.Create(entry.Name))]),
+                    },
+                },
+            },
+            ["required"] = new JsonArray("servers"),
+            ["additionalProperties"] = false,
+        };
+
+        return new ClientToolSearch(description, JsonSerializer.SerializeToElement(parameters));
     }
 
     /// <summary>
-    /// Maps a selector tool name (<c>use_&lt;server&gt;</c>) back to its server, or returns false when
-    /// <paramref name="functionName"/> is not a selector.
+    /// Answers a call of the tool search, its <paramref name="argumentsJson"/> a JSON object: the
+    /// servers it names that the registry knows, and their tools as function tools.
     /// </summary>
-    internal bool TryResolveSelector(string functionName, out string serverName)
+    internal McpSearchResult Search(string argumentsJson)
     {
-        if (_selectorToServer.TryGetValue(functionName, out var name))
-        {
-            serverName = name;
-            return true;
-        }
+        var found = NamedServers(argumentsJson).Where(_serversByName.ContainsKey).Distinct().ToList();
 
-        serverName = "";
-        return false;
+        return new McpSearchResult(
+            found,
+            [
+                .. found.SelectMany(name =>
+                    _serversByName[name]
+                        .Tools.Select(registered => new FunctionTool(
+                            MakeFunctionName(registered.Server.Name, registered.ToolName),
+                            registered.Description,
+                            registered.Parameters
+                        ))
+                ),
+            ]
+        );
     }
 
-    /// <summary>Builds the function tool definitions for the tools of a single (loaded) server.</summary>
-    internal IEnumerable<RealtimeFunctionTool> GetServerTools(string serverName)
+    private static IEnumerable<string> NamedServers(string argumentsJson)
     {
-        if (!_serversByName.TryGetValue(serverName, out var entry))
-            yield break;
-
-        foreach (var registered in entry.Tools)
+        try
         {
-            yield return new RealtimeFunctionTool(
-                MakeFunctionName(registered.Server.Name, registered.ToolName)
+            using var document = JsonDocument.Parse(argumentsJson);
+            if (
+                document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("servers", out var servers)
+                || servers.ValueKind != JsonValueKind.Array
             )
-            {
-                FunctionDescription = registered.Description,
-                FunctionParameters = registered.Parameters,
-            };
+                return [];
+
+            return
+            [
+                .. servers
+                    .EnumerateArray()
+                    .Where(server => server.ValueKind == JsonValueKind.String)
+                    .Select(server => server.GetString()!),
+            ];
+        }
+        catch (JsonException)
+        {
+            return [];
         }
     }
 
@@ -438,17 +448,11 @@ internal sealed class McpLease(McpToolRegistry registry) : IDisposable
 {
     private int _disposed;
 
-    /// <summary>The per-server <c>use_&lt;server&gt;</c> selector tools, always present in a session.</summary>
-    public IEnumerable<RealtimeFunctionTool> GetServerSelectorTools() =>
-        registry.GetServerSelectorTools();
+    /// <summary>The tool search over the servers, or null when no server has tools.</summary>
+    public ClientToolSearch? GetToolSearch() => registry.GetToolSearch();
 
-    /// <summary>Maps a selector tool name back to its server, or false when it is not a selector.</summary>
-    public bool TryResolveSelector(string functionName, out string serverName) =>
-        registry.TryResolveSelector(functionName, out serverName);
-
-    /// <summary>The function tool definitions for the tools of a single (loaded) server.</summary>
-    public IEnumerable<RealtimeFunctionTool> GetServerTools(string serverName) =>
-        registry.GetServerTools(serverName);
+    /// <summary>Answers a call of the tool search: the servers it names and their tools.</summary>
+    public McpSearchResult Search(string argumentsJson) => registry.Search(argumentsJson);
 
     /// <summary>Invokes a registered MCP tool and returns its textual output.</summary>
     public Task<string> CallAsync(
@@ -466,6 +470,9 @@ internal sealed class McpLease(McpToolRegistry registry) : IDisposable
     }
 }
 
+/// <summary>What the tool search found: the servers it was asked for, and their tools.</summary>
+internal sealed record McpSearchResult(IReadOnlyList<string> Servers, IReadOnlyList<FunctionTool> Tools);
+
 internal sealed class McpServersConfig
 {
     public List<McpServerConfig> Servers { get; set; } = [];
@@ -478,8 +485,8 @@ internal sealed class McpServerConfig
 
     /// <summary>
     /// Optional human description of what this server is for (e.g. "Google Workspace: Gmail,
-    /// Calendar, Drive"). Surfaced to the model on the <c>use_&lt;name&gt;</c> loader so it can decide
-    /// when to load the server. Strongly recommended for large servers.
+    /// Calendar, Drive"). Surfaced to the model in the tool search so it can decide when to load
+    /// the server. Strongly recommended for large servers.
     /// </summary>
     public string? Description { get; set; }
 }

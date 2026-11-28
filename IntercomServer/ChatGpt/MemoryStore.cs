@@ -1,8 +1,4 @@
-// RealtimeFunctionTool comes from the experimental OpenAI Realtime API (OPENAI002).
-#pragma warning disable OPENAI002
-
 using System.Text.Json;
-using OpenAI.Realtime;
 using Serilog;
 
 namespace IntercomServer.ChatGpt;
@@ -35,40 +31,32 @@ internal sealed class MemoryStore(ChatGptConfiguration configuration)
     public bool Handles(string toolName) =>
         toolName is ListTool or GetTool or PutTool or DeleteTool;
 
-    public IEnumerable<RealtimeFunctionTool> GetRealtimeTools()
+    public IEnumerable<FunctionTool> GetTools()
     {
-        yield return Tool(
+        yield return new FunctionTool(
             ListTool,
-            "List all stored memories. Returns a Markdown list of '[summary](slug)'.",
-            """{"type":"object","properties":{},"additionalProperties":false}"""
+            "List all stored memories. Returns a Markdown list of '[summary](slug)'."
         );
 
-        yield return Tool(
+        yield return new FunctionTool(
             GetTool,
             "Read the full Markdown content of a memory by its slug (e.g. groceries.md).",
             """{"type":"object","properties":{"slug":{"type":"string","description":"The memory's file name, ending in .md."}},"required":["slug"],"additionalProperties":false}"""
         );
 
-        yield return Tool(
+        yield return new FunctionTool(
             PutTool,
             "Create or overwrite a memory. The slug must end in .md; the first line of the "
                 + "content must be a short title that is used as the memory's summary.",
             """{"type":"object","properties":{"slug":{"type":"string","description":"The memory's file name, ending in .md."},"content":{"type":"string","description":"The full Markdown content; the first line must be a title."}},"required":["slug","content"],"additionalProperties":false}"""
         );
 
-        yield return Tool(
+        yield return new FunctionTool(
             DeleteTool,
             "Delete a memory by its slug.",
             """{"type":"object","properties":{"slug":{"type":"string","description":"The memory's file name, ending in .md."}},"required":["slug"],"additionalProperties":false}"""
         );
     }
-
-    private static RealtimeFunctionTool Tool(string name, string description, string parameters) =>
-        new(name)
-        {
-            FunctionDescription = description,
-            FunctionParameters = BinaryData.FromString(parameters),
-        };
 
     public async Task<string> CallAsync(
         string toolName,

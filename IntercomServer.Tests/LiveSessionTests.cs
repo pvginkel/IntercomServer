@@ -7,10 +7,13 @@ namespace IntercomServer.Tests;
 /// <summary>
 /// The bridge's client of OpenAI's Live API starts a session with what Live fixes at its start:
 /// the model, the voice model's instructions, one PCM rate for both directions, the voice, the
-/// backend model of Responses delegation, and a developer message that asks for the greeting. An
-/// intercom's 16 kHz microphone sets a 16 kHz session, so it goes in unresampled. OpenAI's events
-/// are read as the bridge acts on them. These pin the events' shapes as OpenAI's reference gives
-/// them; a session itself needs OpenAI, which the suite does not cover.
+/// backend of Responses delegation with its model, its instructions and its tools, and a developer
+/// message that asks for the greeting. An intercom's 16 kHz microphone sets a 16 kHz session, so it
+/// goes in unresampled. OpenAI's events are read as the bridge acts on them: the backend's function
+/// calls, its calls of the bridge's tool search, its web searches and the ends of its responses come
+/// wrapped in a response event. A call is answered by its id, a tool search with the tools it found,
+/// and the backend is then resumed. These pin the events' shapes as OpenAI's reference and a session
+/// gave them; a session itself needs OpenAI, which the suite does not cover.
 /// </summary>
 public sealed class LiveSessionTests
 {
@@ -18,7 +21,16 @@ public sealed class LiveSessionTests
     public void A_session_starts_with_the_model_its_instructions_one_rate_the_voice_the_backend_and_the_greeting()
     {
         var start = LiveSession.StartMessage(
-            new LiveSessionOptions("gpt-live-1.1", "Antwoord in het Nederlands.", 16000, "marin", "gpt-6-luna", "Greet them.")
+            new LiveSessionOptions(
+                "gpt-live-1.1",
+                "Antwoord in het Nederlands.",
+                16000,
+                "marin",
+                "gpt-6-luna",
+                "Voer de taken uit.",
+                [new HostedWebSearch(), new FunctionTool("end_conversation", "Hang up.")],
+                "Greet them."
+            )
         );
 
         Assert.True(
@@ -31,7 +43,22 @@ public sealed class LiveSessionTests
                         "model": "gpt-live-1.1",
                         "instructions": "Antwoord in het Nederlands.",
                         "audio": { "format": { "type": "audio/pcm", "rate": 16000 }, "output": { "voice": "marin" } },
-                        "delegation": { "type": "responses", "responses": { "model": "gpt-6-luna" } },
+                        "delegation": {
+                          "type": "responses",
+                          "responses": {
+                            "model": "gpt-6-luna",
+                            "instructions": "Voer de taken uit.",
+                            "tools": [
+                              { "type": "web_search" },
+                              {
+                                "type": "function",
+                                "name": "end_conversation",
+                                "description": "Hang up.",
+                                "parameters": { "type": "object", "properties": {}, "additionalProperties": false }
+                              }
+                            ]
+                          }
+                        },
                         "input": [
                           { "type": "message", "role": "developer", "content": [{ "type": "input_text", "text": "Greet them." }] }
                         ]
@@ -87,6 +114,101 @@ public sealed class LiveSessionTests
             Assert.IsType<LiveOther>(Parse("""{"type":"session.usage.updated","usage":{"seconds":14}}""")).Type
         );
     }
+
+    [Fact]
+    public void The_backend_s_calls_its_searches_and_the_ends_of_its_responses_are_read_from_their_envelopes()
+    {
+        Assert.Equal(
+            new LiveFunctionCall("call_D95p", "lights_turn_on_light", """{"room":"keuken"}"""),
+            Parse(
+                """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.output_item.done","output_index":0,"item":{"id":"fc_1","type":"function_call","status":"completed","arguments":"{\"room\":\"keuken\"}","call_id":"call_D95p","name":"lights_turn_on_light"}}}"""
+            )
+        );
+        Assert.Equal(
+            new LiveToolSearch("call_ckVD", """{"servers":["lights"]}"""),
+            Parse(
+                """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.output_item.done","item":{"id":"tsc_1","type":"tool_search_call","status":"completed","arguments":{"servers":["lights"]},"call_id":"call_ckVD","execution":"client"}}}"""
+            )
+        );
+        Assert.Equal(
+            new LiveWebSearch("Formula 1 latest news"),
+            Parse(
+                """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.output_item.done","item":{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search","queries":["Formula 1 latest news"],"query":"Formula 1 latest news"}}}}"""
+            )
+        );
+        Assert.Equal(
+            new LiveResponseDone("completed", null),
+            Parse(
+                """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.completed","response":{"id":"resp_1","status":"completed","error":null,"output":[]}}}"""
+            )
+        );
+        Assert.Equal(
+            new LiveResponseDone("failed", "The backend failed."),
+            Parse(
+                """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.failed","response":{"id":"resp_1","status":"failed","error":{"code":"server_error","message":"The backend failed."},"output":[]}}}"""
+            )
+        );
+
+        // A tool search OpenAI runs itself, a page the web search opens and the backend's answer
+        // are OpenAI's to act on.
+        Assert.Equal(
+            "response.event",
+            Assert.IsType<LiveOther>(
+                Parse(
+                    """{"type":"response.event","event":{"type":"response.output_item.done","item":{"id":"tsc_2","type":"tool_search_call","status":"completed","arguments":{"paths":["lights"]},"call_id":null,"execution":"server"}}}"""
+                )
+            ).Type
+        );
+        Assert.IsType<LiveOther>(
+            Parse(
+                """{"type":"response.event","event":{"type":"response.output_item.done","item":{"id":"ws_2","type":"web_search_call","status":"completed","action":{"type":"open_page","url":"https://example.com/"}}}}"""
+            )
+        );
+        Assert.IsType<LiveOther>(
+            Parse(
+                """{"type":"response.event","event":{"type":"response.output_item.done","item":{"id":"msg_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Het licht is aan."}]}}}"""
+            )
+        );
+    }
+
+    [Fact]
+    public void A_call_is_answered_a_tool_search_with_the_tools_it_found_and_the_backend_resumed_as_Live_asks()
+    {
+        AssertJson(
+            """
+            {
+              "type": "response.item.create",
+              "item": { "type": "function_call_output", "call_id": "call_1", "output": "Saved memory 'thee.md'." }
+            }
+            """,
+            LiveSession.FunctionOutputMessage("call_1", "Saved memory 'thee.md'.")
+        );
+        AssertJson(
+            """
+            {
+              "type": "response.item.create",
+              "item": {
+                "type": "tool_search_output",
+                "call_id": "call_2",
+                "execution": "client",
+                "tools": [
+                  {
+                    "type": "function",
+                    "name": "lights_turn_on_light",
+                    "description": "Turn on the light.",
+                    "parameters": { "type": "object", "properties": {}, "additionalProperties": false }
+                  }
+                ]
+              }
+            }
+            """,
+            LiveSession.ToolSearchOutputMessage("call_2", [new FunctionTool("lights_turn_on_light", "Turn on the light.")])
+        );
+        AssertJson("""{ "type": "response.create" }""", LiveSession.ContinueMessage());
+    }
+
+    private static void AssertJson(string expected, JsonObject actual) =>
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), actual), actual.ToJsonString());
 
     private static LiveEvent Parse(string json) => LiveSession.Parse(Encoding.UTF8.GetBytes(json));
 }

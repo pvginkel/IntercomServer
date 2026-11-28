@@ -19,9 +19,6 @@ internal class ChatGptConfiguration
     /// </summary>
     public string BackendModel { get; init; } = "gpt-6-luna";
 
-    /// <summary>Model used for the <c>web_search</c> tool's Responses API call.</summary>
-    public string WebSearchModel { get; init; } = "gpt-5.5";
-
     /// <summary>
     /// Culture used to format dynamic values substituted into the instructions, such as the
     /// <c>{NOW}</c> placeholder (e.g. <c>nl-NL</c>). When empty, the host's current culture.
@@ -31,10 +28,23 @@ internal class ChatGptConfiguration
     /// <summary>The Live voice, such as <c>marin</c>, fixed at the session's start.</summary>
     public string Voice { get; init; } = "marin";
 
-    /// <summary>The voice model's instructions, fixed at the session's start.</summary>
+    /// <summary>
+    /// The voice model's instructions, fixed at the session's start. The placeholders
+    /// <c>{NOW}</c>, <c>{DEVICE_NAME}</c> and <c>{MEMORIES}</c> are filled in per conversation.
+    /// </summary>
     public string Instructions { get; init; } =
         "You are a helpful, friendly voice assistant built into a home intercom. "
         + "Keep your answers short and conversational, suitable for being spoken aloud. "
+        + "Hand the backend what needs a tool: remembering things, searching the web, the home's "
+        + "integrations, and hanging up when the user says goodbye or clearly wants to stop.";
+
+    /// <summary>
+    /// The instructions of the backend model, which runs the tools, fixed at the session's start.
+    /// The placeholders <c>{NOW}</c>, <c>{DEVICE_NAME}</c> and <c>{MEMORIES}</c> are filled in per
+    /// conversation, as in <see cref="Instructions"/>.
+    /// </summary>
+    public string BackendInstructions { get; init; } =
+        "You carry out what the voice assistant of a home intercom hands you, with your tools. "
         + "When the user says goodbye or clearly wants to stop, call the end_conversation tool to hang up.";
 
     /// <summary>
