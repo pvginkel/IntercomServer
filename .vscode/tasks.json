@@ -16,15 +16,13 @@
     {
       // Serves the app on :8081, published as https://intercom-test.<env-id>.home (config.yaml
       // `ports:`): the browser grants the microphone over HTTPS only. The broker takes no anonymous
-      // client. The password comes from INTERCOM_TEST_MQTT_PASSWORD when the environment has it,
-      // and otherwise from a prompt in the task's terminal.
+      // client; the login is config.yaml's INTERCOM_TEST_MQTT_* secrets.
       "label": "Run IntercomTestWeb",
       "type": "shell",
       "dependsOn": "Rebuild IntercomTestWeb",
-      "command": "echo \"IntercomTestWeb: https://intercom-test.$KUBECODER_ENVIRONMENT_ID.home/\"; export INTERCOM_TEST_MQTT_USERNAME=\"${INTERCOM_TEST_MQTT_USERNAME:-intercom}\"; if [ -z \"$INTERCOM_TEST_MQTT_PASSWORD\" ]; then read -rsp \"MQTT password for $INTERCOM_TEST_MQTT_USERNAME: \" INTERCOM_TEST_MQTT_PASSWORD; echo; export INTERCOM_TEST_MQTT_PASSWORD; fi; cexec dotnet sh -c 'cd IntercomTestWeb && MQTT_USERNAME=\"$INTERCOM_TEST_MQTT_USERNAME\" MQTT_PASSWORD=\"$INTERCOM_TEST_MQTT_PASSWORD\" exec dotnet run --no-launch-profile -p:SkipSpaBuild=true'",
+      "command": "echo \"IntercomTestWeb: https://intercom-test.$KUBECODER_ENVIRONMENT_ID.home/\"; cexec dotnet sh -c 'cd IntercomTestWeb && MQTT_USERNAME=\"$INTERCOM_TEST_MQTT_USERNAME\" MQTT_PASSWORD=\"$INTERCOM_TEST_MQTT_PASSWORD\" exec dotnet run --no-launch-profile -p:SkipSpaBuild=true'",
       "options": {
         "cwd": "${workspaceFolder}",
-        "shell": { "executable": "bash", "args": ["-c"] },
         "env": {
           "MQTT_HOST": "mosquitto.mosquitto-prd.svc.cluster.local"
         }

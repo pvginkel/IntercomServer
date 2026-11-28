@@ -53,3 +53,12 @@ ports:
     port: 8081
     type: http
     sslOffload: true
+
+secrets:
+  # The broker login the "Run IntercomTestWeb" task hands the app as MQTT_USERNAME
+  # and MQTT_PASSWORD. They are projected under other names because a projected
+  # secret reaches every command here, `kc project test` included. The suite's
+  # ServerHarness sets MQTT_HOST and MQTT_PORT but no credentials, so under the
+  # app's own names its in-process server would log in with the prd ones.
+  INTERCOM_TEST_MQTT_USERNAME: mosquitto-username
+  INTERCOM_TEST_MQTT_PASSWORD: mosquitto-password

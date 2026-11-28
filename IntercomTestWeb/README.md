@@ -61,10 +61,9 @@ dev container, which has Node, and runs the backend in the `dotnet` sidecar with
 allows microphone access.
 
 The broker, `mosquitto.mosquitto-prd.svc.cluster.local`, takes no anonymous client. The task logs in
-as `$INTERCOM_TEST_MQTT_USERNAME` (default `intercom`), with the password from
-`$INTERCOM_TEST_MQTT_PASSWORD` if the environment has it, and otherwise from a prompt in the task's
-terminal. A wrong password shows in the log as "MQTT connection lost (reason NormalDisconnection)",
-not as a refused login.
+with `$INTERCOM_TEST_MQTT_USERNAME` and `$INTERCOM_TEST_MQTT_PASSWORD`, which `config.yaml` projects
+from the catalog keys `mosquitto-username` and `mosquitto-password`. A refused login shows in the log
+as "MQTT connection lost (reason NormalDisconnection)", not as "not authorized".
 
 Each simulated device advertises the pod's IP and an ephemeral UDP port. Whether audio reaches that
 endpoint has not been tested from KubeCoder. The server runs in the same cluster, but a real device
