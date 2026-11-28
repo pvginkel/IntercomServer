@@ -11,6 +11,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IntercomServer.Utils", "Int
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IntercomServer.Tests", "IntercomServer.Tests\IntercomServer.Tests.csproj", "{521555F4-4566-41E5-A1A8-C2E4749D5D30}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IntercomTestWeb", "IntercomTestWeb\IntercomTestWeb.csproj", "{B86272F6-81BF-4401-AE76-61EA7E722806}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -33,6 +35,10 @@ Global
 		{521555F4-4566-41E5-A1A8-C2E4749D5D30}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{521555F4-4566-41E5-A1A8-C2E4749D5D30}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{521555F4-4566-41E5-A1A8-C2E4749D5D30}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B86272F6-81BF-4401-AE76-61EA7E722806}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B86272F6-81BF-4401-AE76-61EA7E722806}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B86272F6-81BF-4401-AE76-61EA7E722806}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B86272F6-81BF-4401-AE76-61EA7E722806}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

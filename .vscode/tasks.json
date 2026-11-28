@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Rebuild IntercomTestWeb",
+      "type": "shell",
+      "command": "npm run typecheck; npm run build",
+      "options": {
+        "cwd": "${workspaceFolder}/IntercomTestWeb/ClientApp"
+      },
+      "icon": { "id": "tools" },
+      "problemMatcher": []
+    }
+  ]
+}
