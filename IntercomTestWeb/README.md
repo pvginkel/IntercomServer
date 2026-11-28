@@ -51,6 +51,25 @@ MQTT_HOST=192.168.1.10 dotnet run --project IntercomTestWeb
 A `dotnet build`/`run` builds the SPA into `wwwroot` automatically (see the `BuildSpa` MSBuild
 target). TLS is out of scope and owned by the operator (D12); this is a plain-HTTP service.
 
+### In the KubeCoder environment
+
+Run the **Run IntercomTestWeb** VS Code task, then open
+`https://intercom-test.<env-id>.home/` (the task prints the URL). The task builds the SPA in the
+dev container, which has Node, and runs the backend in the `dotnet` sidecar with
+`-p:SkipSpaBuild=true`, because the sidecar has no Node. The port is published with TLS offloaded
+(`.kubecoder/config.yaml` `ports:`), which gives the browser the secure context it needs before it
+allows microphone access.
+
+The broker, `mosquitto.mosquitto-prd.svc.cluster.local`, takes no anonymous client. The task logs in
+as `$INTERCOM_TEST_MQTT_USERNAME` (default `intercom`), with the password from
+`$INTERCOM_TEST_MQTT_PASSWORD` if the environment has it, and otherwise from a prompt in the task's
+terminal. A wrong password shows in the log as "MQTT connection lost (reason NormalDisconnection)",
+not as a refused login.
+
+Each simulated device advertises the pod's IP and an ephemeral UDP port. Whether audio reaches that
+endpoint has not been tested from KubeCoder. The server runs in the same cluster, but a real device
+on the LAN needs a route to the pod network.
+
 ## Front-end development
 
 For HMR while iterating on the React app, run the Vite dev server (it proxies `/api` and `/ws` to
