@@ -64,38 +64,37 @@ internal class ChatGptConfiguration
     /// <summary>
     /// Debugging aid: when set, the conversation's audio is also written to WAV files in this
     /// directory — the raw 24 kHz stream received from OpenAI, the stream sent to the device at
-    /// its output rate, and the raw device microphone at its input rate. Leave empty to disable.
+    /// its output rate, the raw device microphone at its input rate, and the 24 kHz stream the
+    /// model is handed, silence included. Leave empty to disable.
     /// </summary>
     public string? DebugAudioDirectory { get; init; }
 
     /// <summary>
-    /// Experimental mic noise gate. When greater than zero, the device microphone is only
-    /// forwarded to the model while the human is talking — its RMS amplitude (PCM16, 0–32767)
-    /// must reach this threshold — so the model does not pick up the device's echo of its own
-    /// voice. Set to zero to disable the gate and always forward the mic.
+    /// The microphone's noise gate (<see cref="Audio.MicrophoneGate"/>). When greater than zero,
+    /// the model is handed the device's microphone while it is loud enough for the human talking,
+    /// its RMS amplitude (PCM16, 0–32767) at or above this threshold, and silence otherwise, so
+    /// the model does not pick up the device's echo of its own voice. Zero or below turns the gate
+    /// off, and the model is handed the microphone as it comes.
     /// </summary>
-    public double MicGateThreshold { get; init; } = 1500;
+    public double MicGateThreshold { get; init; } = 500;
 
     /// <summary>
-    /// How long, in milliseconds, the mic must stay at or above <see cref="MicGateThreshold"/>
-    /// before the gate opens. Rejects brief echo transients that would trip a single-packet gate.
-    /// Only relevant when the gate is enabled.
+    /// How long, in milliseconds, the microphone must stay at or above
+    /// <see cref="MicGateThreshold"/> before the gate opens. Rejects brief echo transients that
+    /// would trip a single-packet gate. Must not be negative.
     /// </summary>
     public int MicGateAttackMs { get; init; } = 60;
 
     /// <summary>
-    /// Safety backstop, in milliseconds: the gate normally closes when the server's VAD reports
-    /// the user's turn ended, but if that event never arrives it force-closes after this much
-    /// continuous quiet. Keep it comfortably longer than the server's silence window. A negative
-    /// value disables the backstop entirely, depending solely on the VAD speech-stopped event.
-    /// Only relevant when the gate is enabled.
+    /// How long, in milliseconds, the microphone must stay below <see cref="MicGateThreshold"/>
+    /// before the gate closes. Must not be negative.
     /// </summary>
-    public int MicGateHoldMs { get; init; } = 4000;
+    public int MicGateHoldMs { get; init; } = 500;
 
     /// <summary>
-    /// How much audio, in milliseconds, before the detected onset to include when the gate opens,
-    /// so the quieter run-up to speech is not clipped. Implemented as a look-back buffer of
-    /// <see cref="MicGateAttackMs"/> + this many ms. Only relevant when the gate is enabled.
+    /// How much audio, in milliseconds, before the detected onset the gate passes when it opens,
+    /// so the quieter run-up to speech is not clipped. While the gate is on, the model's input runs
+    /// <see cref="MicGateAttackMs"/> plus this behind the microphone. Must not be negative.
     /// </summary>
     public int MicGatePrerollMs { get; init; } = 80;
 
@@ -122,5 +121,14 @@ internal class ChatGptConfiguration
             throw new InvalidOperationException(
                 "CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS must be greater than zero."
             );
+
+        if (MicGateAttackMs < 0)
+            throw new InvalidOperationException("CHATGPT_MIC_GATE_ATTACK_MS must not be negative.");
+
+        if (MicGateHoldMs < 0)
+            throw new InvalidOperationException("CHATGPT_MIC_GATE_HOLD_MS must not be negative.");
+
+        if (MicGatePrerollMs < 0)
+            throw new InvalidOperationException("CHATGPT_MIC_GATE_PREROLL_MS must not be negative.");
     }
 }

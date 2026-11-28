@@ -19,9 +19,11 @@ namespace IntercomServer.ChatGpt;
 /// recording, endpoints) — that is <see cref="StateManager"/>'s responsibility.
 ///
 /// The device's microphone arrives over UDP on the shared <see cref="UdpAudioServer"/>, in the
-/// device's input format; this conversation filters by the device's source endpoint, resamples
-/// it to 24 kHz and forwards it to OpenAI. The model's audio is resampled from 24 kHz to the
-/// device's output format and sent back to the device over UDP via <see cref="AudioSender"/>.
+/// device's input format. The conversation's <see cref="Microphone"/> keeps it from the
+/// conversation's construction, in the device's order and through the noise gate at the
+/// microphone's own rate; one pump resamples it to 24 kHz and sends it to OpenAI once the session
+/// is up. The model's audio is resampled from 24 kHz to the device's output format and sent back
+/// to the device over UDP via <see cref="AudioSender"/>.
 /// </summary>
 internal sealed class Conversation
 {
@@ -39,7 +41,6 @@ internal sealed class Conversation
     private readonly WebSearchTool _webSearch;
     private readonly MemoryStore _memory;
     private readonly AudioSender _audioSender;
-    private readonly UdpAudioServer _audioServer;
     private readonly Action<Conversation> _onClosing;
 
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -50,24 +51,13 @@ internal sealed class Conversation
     private readonly StreamingResampler _micResampler;
     private readonly StreamingResampler _outResampler;
     private readonly LiveAudioStream _audioOut;
+    private readonly Microphone _microphone;
 
     private readonly object _writerLock = new();
     private WaveFileWriter? _receivedWriter;
     private WaveFileWriter? _sentWriter;
     private WaveFileWriter? _micWriter;
     private WaveFileWriter? _modelInputWriter;
-
-    // Experimental mic noise gate state (see GateMicAudio). Touched only from OnAudioReceived,
-    // which the shared UdpAudioServer raises sequentially, so no locking is needed.
-    private bool _gateOpen;
-    private long _consecutiveLoudSamples; // continuous loud audio, for the attack requirement
-    private long _samplesSinceLoud; // quiet audio since the last loud packet, for the backstop
-    private readonly Queue<byte[]> _lookbackBuffer = new(); // recent 24 kHz audio for the open look-back
-    private int _lookbackBytes;
-
-    // Raised by the receive loop when the server's VAD reports the user's turn ended; consumed by
-    // the gate (running on the audio thread) to close it. Interlocked, as the two run concurrently.
-    private int _serverSpeechStopped;
 
     private RealtimeSessionClient? _session;
 
@@ -131,7 +121,6 @@ internal sealed class Conversation
         _webSearch = webSearch;
         _memory = memory;
         _audioSender = audioSender;
-        _audioServer = audioServer;
         _onClosing = onClosing;
         _deviceEndpoint = IPEndPoint.Parse(device.Configuration!.Endpoint!);
         _inputFormat = inputFormat;
@@ -140,10 +129,19 @@ internal sealed class Conversation
         _outResampler = new StreamingResampler(OpenAiSampleRate, outputFormat.SampleRate);
         _audioOut = new LiveAudioStream((int)(outputFormat.BytesPerSecond * PrerollSeconds));
 
-        // Take the MCP lease last, once nothing above can throw: it keeps the shared MCP
-        // connections open for this conversation's whole lifetime (through close-out) and is
-        // released in DisposeResources. Past this point the registry is reached only via the lease.
+        // Take the MCP lease once nothing above can throw: it keeps the shared MCP connections
+        // open for this conversation's whole lifetime (through close-out) and is released in
+        // DisposeResources. Past this point the registry is reached only via the lease.
         _mcpLease = mcp.Lease();
+
+        // From here on the device's microphone is kept until the session takes it.
+        _microphone = new Microphone(
+            audioServer,
+            _deviceEndpoint,
+            device.DeviceId,
+            inputFormat.SampleRate,
+            configuration
+        );
     }
 
     public async Task StartAsync()
@@ -165,7 +163,7 @@ internal sealed class Conversation
         // Greet first so the device user hears something immediately.
         await SendGuardedAsync(() => session.StartResponseAsync(_cts.Token));
 
-        _audioServer.Data += OnAudioReceived;
+        _ = RunMicrophonePump(session);
 
         // Pace the model's audio out to the device in real time. The device's jitter buffer
         // is small and is overrun (garbled) if we forward OpenAI's faster-than-real-time
@@ -202,7 +200,7 @@ internal sealed class Conversation
 
     private void StopAudio()
     {
-        _audioServer.Data -= OnAudioReceived;
+        _microphone.Stop();
 
         // Drop whatever is still buffered so playback stops abruptly (as on barge-in) instead of
         // draining out to the device after it has been reset, then end the stream.
@@ -297,7 +295,7 @@ internal sealed class Conversation
             _state = State.Disposed;
         }
 
-        _audioServer.Data -= OnAudioReceived;
+        _microphone.Stop();
         _audioOut.Complete();
 
         try
@@ -375,8 +373,9 @@ internal sealed class Conversation
                 Path.Combine(directory, $"{stamp}_{deviceId}_mic_{_inputFormat.SampleRate}.wav"),
                 new WaveFormat(_inputFormat.SampleRate, 16, 1)
             );
-            // Exactly what we hand to the model as input audio (post-gate, post-resample), so we
-            // can hear what OpenAI actually received and tell good gating from a corrupt stream.
+            // Exactly what we hand to the model as input audio (post-gate, post-resample, silence
+            // included), so we can hear what OpenAI actually received and tell good gating from a
+            // corrupt stream.
             _modelInputWriter = new WaveFileWriter(
                 Path.Combine(directory, $"{stamp}_{deviceId}_model_input_{OpenAiSampleRate}.wav"),
                 new WaveFormat(OpenAiSampleRate, 16, 1)
@@ -448,13 +447,6 @@ internal sealed class Conversation
                         // any in-flight model response; drop the audio we have buffered so the
                         // assistant stops promptly instead of talking over the user.
                         _audioOut.Discard();
-                        break;
-
-                    case RealtimeServerUpdateInputAudioBufferSpeechStopped:
-                        // Server VAD reached the end of the user's turn. Signal the gate to close so
-                        // we stop forwarding right when the model is about to respond (rather than
-                        // guessing with a fixed hold).
-                        Interlocked.Exchange(ref _serverSpeechStopped, 1);
                         break;
 
                     case RealtimeServerUpdateError error:
@@ -637,189 +629,55 @@ internal sealed class Conversation
             _closeOutCompleted.TrySetResult();
     }
 
-    private async void OnAudioReceived(object? sender, UdpAudioDataEventArgs e)
+    // Hands the microphone to the session, one packet at a time in the device's order: first what
+    // was kept while the session started, then each packet as it comes, until the live phase ends.
+    private async Task RunMicrophonePump(RealtimeSessionClient session)
     {
-        var session = _session;
-        if (session == null || _state != State.Active)
-            return;
-
-        // Identify this device's microphone stream by its source endpoint, and strip the
-        // 4-byte sequence header (see AudioSender) before resampling.
-        if (!e.RemoteEndpoint.Equals(_deviceEndpoint) || e.Data.Length <= 4)
-            return;
-
+        var token = _cts.Token;
         try
         {
-            // Debug capture: the raw microphone audio as received from the device, before any
-            // resampling or gating. Paired with the received/sent writers, this gives a basis
-            // for tuning the gate threshold against the model's own (echoed) voice.
-            lock (_writerLock)
-                _micWriter?.Write(e.Data, 4, e.Data.Length - 4);
+            await foreach (var packet in _microphone.ReadAllAsync(token))
+            {
+                // Debug capture: the raw microphone audio as the device sent it, before the gate
+                // and any resampling. Paired with the received/sent writers, this gives a basis
+                // for tuning the gate threshold against the model's own (echoed) voice.
+                lock (_writerLock)
+                    _micWriter?.Write(packet.Received, 0, packet.Received.Length);
 
-            // Resample to 24 kHz and run the experimental noise gate, which forwards the mic only
-            // while the human is talking (with a short look-back so onsets are not clipped) so the
-            // model does not pick up the device's echo of its own voice. Null while the gate is
-            // closed — nothing is forwarded then.
-            var pcm24 = GateMicAudio(e.Data.AsSpan(4));
-            if (pcm24 is not { Length: > 0 })
-                return;
+                if (packet.ModelInput is not { } input)
+                    continue;
 
-            // Debug capture: the exact audio handed to the model, snippet by snippet.
-            lock (_writerLock)
-                _modelInputWriter?.Write(pcm24, 0, pcm24.Length);
+                var pcm24 = _micResampler.Resample(input);
+                if (pcm24.Length == 0)
+                    continue;
 
-            await SendGuardedAsync(
-                () => session.SendInputAudioAsync(BinaryData.FromBytes(pcm24), _cts.Token)
-            );
+                // Debug capture: the exact audio handed to the model, silence included.
+                lock (_writerLock)
+                    _modelInputWriter?.Write(pcm24, 0, pcm24.Length);
+
+                await SendGuardedAsync(
+                    () => session.SendInputAudioAsync(BinaryData.FromBytes(pcm24), token)
+                );
+            }
         }
         catch (OperationCanceledException)
         {
-            // Conversation ending.
+            // Conversation is ending.
         }
         catch (ObjectDisposedException)
         {
-            // Conversation ending.
+            // Conversation is ending.
         }
         catch (Exception ex)
         {
-            Logger.Debug(ex, "Failed to forward microphone audio to ChatGPT");
+            // The model can no longer hear the device, so the conversation ends.
+            Logger.Error(ex, "ChatGPT microphone pump failed for device {Device}", Device.DeviceId);
+            End();
         }
-    }
-
-    // Resamples a mic packet to 24 kHz and runs the noise gate, returning the audio to forward to
-    // the model — or null to forward nothing while the gate is closed. When the gate is disabled
-    // (threshold <= 0) it just forwards the live resampled audio.
-    //
-    // The gate opens once it has seen MicGateAttackMs of continuous audio at or above the
-    // threshold (so brief echo transients don't trip it), and on opening flushes the buffered
-    // MicGateAttackMs + MicGatePrerollMs of recent audio so the utterance onset isn't clipped.
-    //
-    // While open it forwards everything live, so the server's VAD sees a continuous stream and can
-    // detect the end of the turn; it closes when the server reports speech-stopped. MicGateHoldMs
-    // is only a safety backstop, force-closing the gate after that much continuous quiet in case
-    // the speech-stopped event never arrives. Forwarding nothing (rather than silence) while closed
-    // keeps the model's own echo out of its input.
-    private byte[]? GateMicAudio(ReadOnlySpan<byte> mic)
-    {
-        // Always resample so the resampler stays continuous even across muted gaps.
-        var pcm24 = _micResampler.Resample(mic);
-
-        var threshold = _configuration.MicGateThreshold;
-        if (threshold <= 0)
-            return pcm24; // gate disabled: forward live
-
-        var sampleCount = mic.Length / 2;
-        if (sampleCount == 0)
-            return _gateOpen ? pcm24 : null;
-
-        var sampleRate = _inputFormat.SampleRate;
-        var attackSamples = (long)_configuration.MicGateAttackMs * sampleRate / 1000;
-        var backstopSamples = (long)_configuration.MicGateHoldMs * sampleRate / 1000;
-
-        var rms = Rms(mic, sampleCount);
-        if (rms >= threshold)
+        finally
         {
-            _consecutiveLoudSamples += sampleCount;
-            _samplesSinceLoud = 0;
+            _microphone.LogSummary();
         }
-        else
-        {
-            _consecutiveLoudSamples = 0;
-            _samplesSinceLoud += sampleCount;
-        }
-
-        var wasOpen = _gateOpen;
-        string? closeReason = null;
-        if (!_gateOpen)
-        {
-            if (_consecutiveLoudSamples >= attackSamples)
-            {
-                _gateOpen = true;
-                // Discard any speech-stopped left over from the previous turn so it can't close
-                // this freshly opened one.
-                Interlocked.Exchange(ref _serverSpeechStopped, 0);
-            }
-        }
-        else if (Interlocked.Exchange(ref _serverSpeechStopped, 0) == 1)
-        {
-            _gateOpen = false;
-            closeReason = "server speech-stopped";
-        }
-        else if (_configuration.MicGateHoldMs >= 0 && _samplesSinceLoud > backstopSamples)
-        {
-            // Backstop only; a negative MicGateHoldMs disables it (depend solely on VAD events).
-            _gateOpen = false;
-            closeReason = "backstop";
-        }
-
-        if (_gateOpen != wasOpen)
-        {
-            if (_gateOpen)
-                Logger.Information(
-                    "Mic gate started accepting audio for {Device} (rms {Rms:F0}, threshold {Threshold:F0})",
-                    Device.DeviceId,
-                    rms,
-                    threshold
-                );
-            else
-                Logger.Information(
-                    "Mic gate stopped accepting audio for {Device} ({Reason})",
-                    Device.DeviceId,
-                    closeReason
-                );
-        }
-
-        // Keep a rolling look-back of the most recent attack + pre-roll of audio, so that when the
-        // gate opens we can flush the run-up that preceded detection.
-        if (pcm24.Length > 0)
-        {
-            _lookbackBuffer.Enqueue(pcm24);
-            _lookbackBytes += pcm24.Length;
-            var capBytes =
-                (_configuration.MicGateAttackMs + _configuration.MicGatePrerollMs)
-                * OpenAiSampleRate
-                * 2
-                / 1000;
-            while (
-                _lookbackBuffer.Count > 1
-                && _lookbackBytes - _lookbackBuffer.Peek().Length >= capBytes
-            )
-                _lookbackBytes -= _lookbackBuffer.Dequeue().Length;
-        }
-
-        if (_gateOpen && !wasOpen)
-            return FlushLookback(); // just opened: flush the buffered onset (includes this packet)
-        if (_gateOpen)
-            return pcm24; // still open: forward live
-        return null; // closed: forward nothing
-    }
-
-    // Concatenates and clears the look-back buffer; called when the gate opens.
-    private byte[] FlushLookback()
-    {
-        var result = new byte[_lookbackBytes];
-        var offset = 0;
-        foreach (var chunk in _lookbackBuffer)
-        {
-            Buffer.BlockCopy(chunk, 0, result, offset, chunk.Length);
-            offset += chunk.Length;
-        }
-
-        _lookbackBuffer.Clear();
-        _lookbackBytes = 0;
-        return result;
-    }
-
-    private static double Rms(ReadOnlySpan<byte> pcm16, int sampleCount)
-    {
-        long sumSquares = 0;
-        for (var i = 0; i < sampleCount; i++)
-        {
-            short sample = (short)(pcm16[i * 2] | (pcm16[i * 2 + 1] << 8));
-            sumSquares += (long)sample * sample;
-        }
-
-        return Math.Sqrt((double)sumSquares / sampleCount);
     }
 
     private async Task RunAudioPump()

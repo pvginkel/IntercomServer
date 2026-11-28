@@ -160,16 +160,21 @@ internal class StateManager
     {
         Logger.Information("Device {Device} started a ChatGPT conversation", device.DeviceId);
 
+        Conversation? conversation = null;
         var started = false;
 
         try
         {
-            // Route the device's audio to/from the server, then start the conversation.
+            // Route the device's audio to/from the server, then start the conversation. It is
+            // opened before the device records, so it keeps the microphone from its first packet
+            // while the session starts.
             await device.AddEndpoint(_client, _audioEndpointResolver.Endpoint);
             await device.SetGreenLed(_client, Constants.LedOn);
+            conversation = _conversation.Open(device);
             await device.SetRecording(_client, true);
 
-            started = await _conversation.StartAsync(device);
+            if (conversation != null)
+                started = await _conversation.StartAsync(conversation);
         }
         catch (Exception ex)
         {
@@ -179,7 +184,11 @@ internal class StateManager
         // On a failed start nothing will raise SessionEnded, so undo the device control
         // here. On success, CleanupChat runs later via the SessionEnded handler.
         if (!started)
+        {
+            if (conversation != null)
+                _conversation.Discard(conversation);
             await CleanupChat(device);
+        }
     }
 
     private async Task CleanupChat(Device device)

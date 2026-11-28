@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Simulate the ChatGPT mic noise gate over a recorded mic WAV.
 
-This mirrors Conversation.EvaluateMicGate so we can tune the gate against real
-recordings (the *_mic_16000.wav files written when CHATGPT_DEBUG_AUDIO_DIR is set)
-without rebuilding/running the server. Tweak the thresholds here, find settings you
-like, then port them back to the C# constants / env vars.
+This mirrors IntercomServer/ChatGpt/Audio/MicrophoneGate.cs so we can tune the gate
+against real recordings (the *_mic_16000.wav files written when CHATGPT_DEBUG_AUDIO_DIR
+is set) without rebuilding/running the server. Tweak the settings here, find ones you
+like, then set them through the CHATGPT_MIC_GATE_* env vars.
 
 The live gate evaluates one variable-size UDP packet at a time; here we approximate
 that by slicing the file into fixed --window-ms windows. Timings will therefore
@@ -15,7 +15,7 @@ Examples:
   python scripts/mic_gate_sim.py "tmp/debug_audio/..._mic_16000.wav"
 
   # Try different settings
-  python scripts/mic_gate_sim.py FILE --threshold 1200 --attack-ms 80 --hold-ms 600
+  python scripts/mic_gate_sim.py FILE --threshold 800 --attack-ms 80 --hold-ms 600
 
   # See the raw RMS envelope (per 0.5s bucket) to compare against an audio editor
   python scripts/mic_gate_sim.py FILE --envelope
@@ -74,63 +74,55 @@ def window_rms(samples, rate, window_ms):
     return out, wlen
 
 
-def simulate_gate(env, rate, window_ms, threshold, attack_ms, hold_ms, preroll_ms):
-    """Run the gate over the windowed RMS envelope.
+def simulate_gate(env, rate, wlen, threshold, attack_ms, hold_ms, preroll_ms):
+    """Run the gate over the windowed RMS envelope; returns the intervals it passes.
 
-    Mirrors EvaluateMicGate: a window is 'loud' when rms >= threshold. The gate
-    opens once it has seen >= attack_ms of continuous loud windows, and stays open
-    until hold_ms has elapsed since the last loud window. attack_ms=0 reproduces
-    the current single-packet C# behaviour (open on the first loud window).
-
-    preroll_ms controls the reported open time (what a look-back ring buffer would
-    flush when the gate opens):
-      * None  -> open at the moment the attack requirement is met (no look-back;
-                 what flows live today).
-      * >= 0  -> open at the detected onset (first loud window) minus preroll_ms,
-                 i.e. include preroll_ms of audio before speech was detected.
-                 Clamped so it never backs into the previous interval or below 0.
-    The real ring buffer must hold attack_ms + preroll_ms of audio for this.
+    Mirrors MicrophoneGate: a window is 'loud' when rms >= threshold. The gate opens on
+    a loud window once the run of loud windows has lasted attack_ms, and closes on a
+    quiet window once the run of quiet windows has lasted hold_ms; that window still
+    passes. The model's input runs attack_ms + preroll_ms behind the microphone, and an
+    opening passes all of that delayed audio too: an interval opens that far before the
+    start of the window that opened it, and merges into the previous interval when it
+    reaches back into it. Outside the intervals the model is handed silence. Times are
+    the microphone's; the model hears each one attack_ms + preroll_ms later. A
+    threshold of zero or below turns the gate off: one interval, the whole file.
     """
-    win_s = window_ms / 1000
-    hold_s = hold_ms / 1000
-    preroll_s = None if preroll_ms is None else preroll_ms / 1000
-    attack_windows = max(1, round(attack_ms / window_ms))
+    if not env:
+        return []
+    win_s = wlen / rate
+    end_s = env[-1][0] + win_s
+    if threshold <= 0:
+        return [(0.0, end_s)]
+
+    attack = attack_ms * rate // 1000
+    hold = hold_ms * rate // 1000
+    delay_s = ((attack_ms + preroll_ms) * rate // 1000) / rate
 
     intervals = []
-    consec_loud = 0
+    loud_samples = quiet_samples = 0
     is_open = False
     open_time = None
-    run_start_time = None
-    last_loud_time = None
-    prev_close = 0.0
-
     for t, value in env:
         loud = value >= threshold
         if loud:
-            if consec_loud == 0:
-                run_start_time = t
-            consec_loud += 1
-            last_loud_time = t
+            loud_samples += wlen
+            quiet_samples = 0
         else:
-            consec_loud = 0
+            quiet_samples += wlen
+            loud_samples = 0
 
-        if not is_open:
-            if consec_loud >= attack_windows:
-                is_open = True
-                if preroll_s is None:
-                    open_time = t
-                else:
-                    open_time = max(prev_close, run_start_time - preroll_s, 0.0)
-        elif not loud and (t - last_loud_time) > hold_s:
-            is_open = False
-            # The gate held for hold_s past the final loud window (plus its own length).
-            close_time = last_loud_time + win_s + hold_s
-            intervals.append((open_time, close_time))
-            prev_close = close_time
-            open_time = None
+        if is_open:
+            if not loud and quiet_samples >= hold:
+                is_open = False
+                intervals.append((open_time, t + win_s))
+        elif loud and loud_samples >= attack:
+            is_open = True
+            open_time = max(0.0, t - delay_s)
+            if intervals and open_time <= intervals[-1][1]:
+                open_time = intervals.pop()[0]
 
     if is_open:
-        intervals.append((open_time, env[-1][0] + win_s))
+        intervals.append((open_time, end_s))
     return intervals
 
 
@@ -192,12 +184,11 @@ def score_against_labels(intervals, labels):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("wav", help="Path to a *_mic_16000.wav recording.")
-    p.add_argument("--threshold", type=float, default=1500, help="RMS open threshold (default 1500).")
-    p.add_argument("--attack-ms", type=float, default=60, help="Continuous loud audio required to open (default 60; 0 = current single-packet gate).")
-    p.add_argument("--hold-ms", type=float, default=700, help="Stay open this long after the last loud window (default 700).")
+    p.add_argument("--threshold", type=float, default=500, help="RMS open threshold; zero or below turns the gate off (default 500).")
+    p.add_argument("--attack-ms", type=int, default=60, help="Continuous loud audio required to open (default 60).")
+    p.add_argument("--hold-ms", type=int, default=500, help="Continuous quiet audio after which it closes (default 500).")
     p.add_argument("--window-ms", type=float, default=20, help="RMS window size, proxy for a UDP packet (default 20).")
-    p.add_argument("--lookback", action="store_true", help="Open at the detected onset (first loud window) instead of after the attack delay; equivalent to --preroll-ms 0.")
-    p.add_argument("--preroll-ms", type=float, default=80, help="Include this much audio before the detected onset when opening (look-back). Default 80 matches the shipped gate; pass a negative value to disable look-back entirely.")
+    p.add_argument("--preroll-ms", type=int, default=80, help="Audio before the detected onset passed when opening (default 80).")
     p.add_argument("--envelope", action="store_true", help="Print the RMS envelope per 0.5s bucket.")
     p.add_argument("--region", nargs=2, type=float, metavar=("START", "END"), help="Print fine-grained per-window RMS for a time span (seconds).")
     p.add_argument("--labels", nargs="+", metavar="START-END", help="Ground-truth speech spans (e.g. 0.274-2.586) to score the gate against.")
@@ -207,15 +198,14 @@ def main():
     duration = len(samples) / rate
     env, wlen = window_rms(samples, rate, args.window_ms)
 
+    if min(args.attack_ms, args.hold_ms, args.preroll_ms) < 0:
+        sys.exit("--attack-ms, --hold-ms and --preroll-ms must not be negative.")
+
     print(f"File: {args.wav}")
     print(f"  {rate} Hz mono, {duration:.2f} s, {len(samples)} samples")
-    # Negative pre-roll disables look-back entirely; --lookback forces onset-aligned (pre-roll 0).
-    preroll_ms = None if args.preroll_ms < 0 else args.preroll_ms
-    if args.lookback and args.preroll_ms < 0:
-        preroll_ms = 0.0
-    lookback_desc = "off" if preroll_ms is None else f"onset-{preroll_ms:g}ms"
-    print(f"Config: threshold={args.threshold:g}  attack={args.attack_ms:g}ms  "
-          f"hold={args.hold_ms:g}ms  window={args.window_ms:g}ms  look-back={lookback_desc}")
+    print(f"Config: threshold={args.threshold:g}  attack={args.attack_ms}ms  "
+          f"hold={args.hold_ms}ms  pre-roll={args.preroll_ms}ms  window={args.window_ms:g}ms  "
+          f"delay={args.attack_ms + args.preroll_ms}ms")
 
     if args.region:
         a, b = args.region
@@ -234,8 +224,8 @@ def main():
             bar = "#" * int(40 * m / gmax)
             print(f"  {env[b][0]:6.2f}s  max={m:6.0f}  avg={avg:6.0f} |{bar}")
 
-    intervals = simulate_gate(env, rate, args.window_ms, args.threshold,
-                              args.attack_ms, args.hold_ms, preroll_ms)
+    intervals = simulate_gate(env, rate, wlen, args.threshold,
+                              args.attack_ms, args.hold_ms, args.preroll_ms)
 
     print(f"\nGate opens the stream {len(intervals)} time(s):")
     print("   #   open       close      duration")
@@ -244,7 +234,7 @@ def main():
         total += c - o
         print(f"  {i:2d}.  {o:7.2f}s   {c:7.2f}s   {c - o:6.2f}s")
     pct = 100 * total / duration if duration else 0
-    print(f"\nOpen {total:.1f}s of {duration:.1f}s ({pct:.0f}%); muted the rest.")
+    print(f"\nOpen {total:.1f}s of {duration:.1f}s ({pct:.0f}%); silence the rest.")
 
     if args.labels:
         score_against_labels(intervals, parse_labels(args.labels))

@@ -28,16 +28,18 @@ internal sealed class ConversationManager(
     public event EventHandler<Device>? SessionEnded;
 
     /// <summary>
-    /// Starts a conversation with <paramref name="device"/>, its microphone taken in the device's
-    /// input format and the replies sent in its output format. Returns false when the feature is
-    /// not configured, the device cannot be used, or it is already chatting.
+    /// Opens a conversation with <paramref name="device"/>, its microphone taken in the device's
+    /// input format and the replies sent in its output format. From here on the conversation keeps
+    /// the device's microphone, so it is opened before the device is told to record, and
+    /// <see cref="StartAsync"/> starts its session. Returns null when the feature is not
+    /// configured, the device cannot be used, or it is already chatting.
     /// </summary>
-    public async Task<bool> StartAsync(Device device)
+    public Conversation? Open(Device device)
     {
         if (!configuration.IsEnabled)
         {
             Logger.Warning("ChatGPT conversation requested but no OpenAI API key is configured.");
-            return false;
+            return null;
         }
 
         if (device.Configuration?.Endpoint == null)
@@ -46,7 +48,7 @@ internal sealed class ConversationManager(
                 "Cannot start ChatGPT conversation: device {Device} has no audio endpoint.",
                 device.DeviceId
             );
-            return false;
+            return null;
         }
 
         if (device.InputFormat is not { } inputFormat || device.OutputFormat is not { } outputFormat)
@@ -56,7 +58,7 @@ internal sealed class ConversationManager(
                 device.DeviceId,
                 device.Configuration.AudioFormats
             );
-            return false;
+            return null;
         }
 
         var conversation = new Conversation(
@@ -77,22 +79,38 @@ internal sealed class ConversationManager(
             Logger.Warning("Device {Device} is already in a ChatGPT conversation.", device.DeviceId);
             // The conversation already took its MCP lease in the constructor; dispose it to release.
             conversation.Dispose();
-            return false;
+            return null;
         }
 
+        return conversation;
+    }
+
+    /// <summary>
+    /// Starts the session of a conversation <see cref="Open"/> returned. Returns false when it
+    /// fails to start; the caller then hands it to <see cref="Discard"/>.
+    /// </summary>
+    public async Task<bool> StartAsync(Conversation conversation)
+    {
         try
         {
             await conversation.StartAsync();
-            Logger.Information("Started ChatGPT conversation with device {Device}", device.DeviceId);
+            Logger.Information("Started ChatGPT conversation with device {Device}", conversation.Device.DeviceId);
             return true;
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to start ChatGPT conversation with device {Device}", device.DeviceId);
-            _conversations.TryRemove(device.DeviceId, out _);
-            conversation.Dispose();
+            Logger.Error(ex, "Failed to start ChatGPT conversation with device {Device}", conversation.Device.DeviceId);
             return false;
         }
+    }
+
+    /// <summary>Tears down a conversation <see cref="Open"/> returned whose session did not start (idempotent).</summary>
+    public void Discard(Conversation conversation)
+    {
+        _conversations.TryRemove(
+            new KeyValuePair<string, Conversation>(conversation.Device.DeviceId, conversation)
+        );
+        conversation.Dispose();
     }
 
     /// <summary>Ends the conversation for a device, if any (idempotent).</summary>
