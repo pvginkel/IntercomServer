@@ -16,7 +16,7 @@ namespace IntercomTestWeb.Services;
 // Unlike the WPF original this raises StateChanged synchronously (no WPF SynchronizationContext);
 // callers (SimDeviceClient / SimDeviceManager) are responsible for marshalling. Mutations only ever
 // happen from HandleMessage, which the client serializes under a lock.
-public sealed class SimDevice(string deviceId, IPEndPoint localEndPoint)
+public sealed class SimDevice(string deviceId, IPEndPoint endpoint)
 {
     private static readonly ILogger Logger = Log.ForContext<SimDevice>();
 
@@ -26,6 +26,10 @@ public sealed class SimDevice(string deviceId, IPEndPoint localEndPoint)
     private DeviceLedAction? _greenLed;
 
     public string DeviceId { get; } = deviceId;
+
+    // The UDP endpoint advertised in the configuration. SimDeviceManager changes it when the device
+    // switches to or from its pod endpoint, and republishes the configuration.
+    public IPEndPoint Endpoint { get; set; } = endpoint;
 
     public bool IsPlaying
     {
@@ -88,7 +92,7 @@ public sealed class SimDevice(string deviceId, IPEndPoint localEndPoint)
                 DeviceAudioFormat.FromAudioFormat(AudioConstants.AudioFormat)
             ),
             new DeviceDeviceConfiguration("Pieter", "Test Intercom", DeviceId, "develop"),
-            $"{localEndPoint.Address}:{localEndPoint.Port}"
+            $"{Endpoint.Address}:{Endpoint.Port}"
         );
     }
 

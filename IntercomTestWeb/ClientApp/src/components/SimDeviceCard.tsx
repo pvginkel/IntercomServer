@@ -85,6 +85,27 @@ export function SimDeviceCard({ device }: { device: SimDevice }) {
             <span className="status">off</span>
           )}
         </div>
+        <div className="row">
+          <span className="label">Endpoint</span>
+          <span>{device.config?.endpoint ?? '—'}</span>
+          {device.podEndpoint !== undefined && (
+            <label
+              className="checkbox"
+              title={
+                'Advertise the pod endpoint, so the server hears this device in a ChatGPT ' +
+                'conversation. Physical intercoms cannot reach it then. Switch between calls.'
+              }
+            >
+              <input
+                type="checkbox"
+                checked={device.podEndpoint}
+                disabled={busy}
+                onChange={(e) => run(() => api.setSimPodEndpoint(device.id, e.target.checked))}
+              />{' '}
+              ChatGPT mode
+            </label>
+          )}
+        </div>
       </div>
       <div className="card-actions">
         <button disabled={busy} onClick={() => run(() => api.removeSimDevice(device.id))}>

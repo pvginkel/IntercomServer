@@ -13,6 +13,9 @@ export interface SimDevice {
   state?: DeviceState;
   ledRed?: DeviceLedAction;
   ledGreen?: DeviceLedAction;
+  // Undefined where the device has no choice of endpoint (the backend runs without
+  // SIM_ADVERTISE_HOST).
+  podEndpoint?: boolean;
 }
 
 interface StoreState {
@@ -63,7 +66,13 @@ export function applyMessage(message: WsMessage) {
         set({ ...state, real: { ...state.real, [message.id]: { ...current, config: message.config } } });
       } else {
         const current = state.sim[message.id] ?? { id: message.id };
-        set({ ...state, sim: { ...state.sim, [message.id]: { ...current, config: message.config } } });
+        set({
+          ...state,
+          sim: {
+            ...state.sim,
+            [message.id]: { ...current, config: message.config, podEndpoint: message.pod_endpoint },
+          },
+        });
       }
       break;
 

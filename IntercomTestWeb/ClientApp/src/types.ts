@@ -61,7 +61,14 @@ export type DeviceKind = 'real' | 'sim';
 
 // Server -> browser push messages on /ws/events.
 export type WsMessage =
-  | { type: 'device-config'; kind: DeviceKind; id: string; config: DeviceConfiguration }
+  | {
+      type: 'device-config';
+      kind: DeviceKind;
+      id: string;
+      config: DeviceConfiguration;
+      // Simulated devices that can choose their endpoint only: whether it is the pod endpoint.
+      pod_endpoint?: boolean;
+    }
   | {
       type: 'device-state';
       kind: DeviceKind;

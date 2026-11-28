@@ -26,7 +26,11 @@ public sealed class SimDeviceManager(
         UdpAudioServer Udp,
         int Port,
         AudioBridge Bridge
-    );
+    )
+    {
+        // Whether the device advertises its pod endpoint (SimUdpEndpoints); persisted in Devices.json.
+        public bool PodEndpoint { get; set; }
+    }
 
     private readonly ConcurrentDictionary<string, Handle> _handles =
         new(StringComparer.OrdinalIgnoreCase);
@@ -45,7 +49,7 @@ public sealed class SimDeviceManager(
             // Register the id synchronously (so the control client can filter it) before kicking off
             // the connect in the background — a broker that is briefly unavailable must not block
             // host startup.
-            var handle = CreateHandle(config.DeviceId);
+            var handle = CreateHandle(config.DeviceId, config.PodEndpoint);
 
             _ = ConnectInBackground(handle);
         }
@@ -61,20 +65,11 @@ public sealed class SimDeviceManager(
         _handles.Clear();
     }
 
-    public IReadOnlyList<SimDeviceEntry> Snapshot() =>
-        _handles
-            .Values.Select(h => new SimDeviceEntry(
-                h.Device.DeviceId,
-                h.Device.GetConfiguration(),
-                h.Device.GetState(),
-                h.Device.RedLed,
-                h.Device.GreenLed
-            ))
-            .ToList();
+    public IReadOnlyList<SimDeviceEntry> Snapshot() => _handles.Values.Select(Entry).ToList();
 
     public async Task<SimDeviceEntry> AddAsync()
     {
-        var handle = CreateHandle(GenerateDeviceId());
+        var handle = CreateHandle(GenerateDeviceId(), podEndpoint: false);
 
         try
         {
@@ -89,17 +84,44 @@ public sealed class SimDeviceManager(
 
         SaveConfigurations();
 
-        var device = handle.Device;
-        hub.Broadcast(new DeviceConfigMessage("sim", device.DeviceId, device.GetConfiguration()));
-        BroadcastState(device);
+        BroadcastConfiguration(handle);
+        BroadcastState(handle.Device);
 
-        return new SimDeviceEntry(
-            device.DeviceId,
-            device.GetConfiguration(),
-            device.GetState(),
-            device.RedLed,
-            device.GreenLed
+        return Entry(handle);
+    }
+
+    // Switches the device between its pod endpoint and the advertised address, and republishes its
+    // configuration so the server picks up the new endpoint. A conversation reads the endpoint when it
+    // starts, so switch between calls.
+    public async Task SetPodEndpointAsync(string id, bool enabled)
+    {
+        if (!_handles.TryGetValue(id, out var handle))
+            throw new InvalidOperationException($"Unknown simulated device '{id}'");
+
+        if (!endpoints.HasPodEndpoint)
+        {
+            throw new InvalidOperationException(
+                "Simulated devices have no separate pod endpoint without SIM_ADVERTISE_HOST"
+            );
+        }
+
+        if (handle.PodEndpoint == enabled)
+            return;
+
+        handle.PodEndpoint = enabled;
+        handle.Device.Endpoint = endpoints.Advertised(handle.Port, enabled);
+
+        Logger.Information(
+            "Sim device {Device} now advertises {Endpoint}",
+            id,
+            handle.Device.Endpoint
         );
+
+        await handle.Client.RepublishConfiguration();
+
+        SaveConfigurations();
+
+        BroadcastConfiguration(handle);
     }
 
     public async Task RemoveAsync(string id)
@@ -138,11 +160,11 @@ public sealed class SimDeviceManager(
         return handle.Client.SendActionAsync(deviceAction);
     }
 
-    private Handle CreateHandle(string deviceId)
+    private Handle CreateHandle(string deviceId, bool podEndpoint)
     {
-        var (udp, advertised) = endpoints.Open();
+        var (udp, port) = endpoints.Open();
 
-        var device = new SimDevice(deviceId, advertised);
+        var device = new SimDevice(deviceId, endpoints.Advertised(port, podEndpoint));
 
         var client = new SimDeviceClient(device, configuration);
 
@@ -152,10 +174,33 @@ public sealed class SimDeviceManager(
         // a browser attaches over /ws/audio/{deviceId}.
         var bridge = new AudioBridge(device, udp);
 
-        var handle = new Handle(device, client, udp, advertised.Port, bridge);
+        var handle = new Handle(device, client, udp, port, bridge)
+        {
+            PodEndpoint = podEndpoint && endpoints.HasPodEndpoint,
+        };
         _handles[deviceId] = handle;
         return handle;
     }
+
+    private SimDeviceEntry Entry(Handle handle) =>
+        new(
+            handle.Device.DeviceId,
+            handle.Device.GetConfiguration(),
+            handle.Device.GetState(),
+            handle.Device.RedLed,
+            handle.Device.GreenLed,
+            endpoints.HasPodEndpoint ? handle.PodEndpoint : null
+        );
+
+    private void BroadcastConfiguration(Handle handle) =>
+        hub.Broadcast(
+            new DeviceConfigMessage(
+                "sim",
+                handle.Device.DeviceId,
+                handle.Device.GetConfiguration(),
+                endpoints.HasPodEndpoint ? handle.PodEndpoint : null
+            )
+        );
 
     private void BroadcastState(SimDevice device) =>
         hub.Broadcast(
@@ -174,11 +219,8 @@ public sealed class SimDeviceManager(
         {
             await handle.Client.ConnectAsync();
 
-            var device = handle.Device;
-            hub.Broadcast(
-                new DeviceConfigMessage("sim", device.DeviceId, device.GetConfiguration())
-            );
-            BroadcastState(device);
+            BroadcastConfiguration(handle);
+            BroadcastState(handle.Device);
         }
         catch (Exception ex)
         {
@@ -225,7 +267,12 @@ public sealed class SimDeviceManager(
         try
         {
             var configurations = _handles
-                .Keys.Select(id => new IntercomClientConfiguration(id, null, null))
+                .Values.Select(h => new IntercomClientConfiguration(
+                    h.Device.DeviceId,
+                    null,
+                    null,
+                    h.PodEndpoint
+                ))
                 .ToList();
 
             using var stream = File.Create(paths.DevicesFile);

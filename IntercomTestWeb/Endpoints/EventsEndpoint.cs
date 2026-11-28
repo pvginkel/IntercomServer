@@ -70,7 +70,9 @@ public static class EventsEndpoint
 
         foreach (var device in sim.Snapshot())
         {
-            connection.Send(new DeviceConfigMessage("sim", device.Id, device.Config));
+            connection.Send(
+                new DeviceConfigMessage("sim", device.Id, device.Config, device.PodEndpoint)
+            );
             connection.Send(
                 new DeviceStateMessage(
                     "sim",

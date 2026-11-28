@@ -14,10 +14,18 @@ namespace IntercomTestWeb.Services;
 // For that, SIM_ADVERTISE_HOST names the address to advertise (a hostname, resolved to IPv4 once at
 // startup, or an IP), and SIM_UDP_PORTS the fixed ports the load balancer publishes ("5101-5104",
 // or a comma-separated list of ports and ranges). Each device takes the first free port of the pool.
+//
+// Behind the load balancer a device can instead advertise its pod endpoint, the pod IP and the same
+// port. A ChatGPT conversation needs that: the server takes a device's microphone audio only from the
+// endpoint the device advertises, and a simulated device's packets reach the server from the pod IP.
+// The LAN cannot route to that endpoint, so a physical intercom's audio does not arrive while it is
+// advertised.
 public sealed class SimUdpEndpoints
 {
     private static readonly ILogger Logger = Log.ForContext<SimUdpEndpoints>();
 
+    private readonly IPAddress _podAddress =
+        NetworkUtils.GetNetworkIPAddresses().FirstOrDefault() ?? IPAddress.Loopback;
     private readonly IPAddress _address;
     private readonly int[]? _pool;
     private readonly string? _poolSpec;
@@ -38,7 +46,7 @@ public sealed class SimUdpEndpoints
 
         if (string.IsNullOrEmpty(host))
         {
-            _address = NetworkUtils.GetNetworkIPAddresses().FirstOrDefault() ?? IPAddress.Loopback;
+            _address = _podAddress;
             return;
         }
 
@@ -53,14 +61,18 @@ public sealed class SimUdpEndpoints
         );
     }
 
-    // Opens the socket for a new simulated device and returns it with the endpoint to advertise.
-    // Throws when every port of SIM_UDP_PORTS is taken.
-    public (UdpAudioServer Udp, IPEndPoint Advertised) Open()
+    // Whether a device can choose between the advertised address and its pod endpoint. Without
+    // SIM_ADVERTISE_HOST the two are the same address.
+    public bool HasPodEndpoint => _pool != null;
+
+    // Opens the socket for a new simulated device and returns it with its port. Throws when every
+    // port of SIM_UDP_PORTS is taken.
+    public (UdpAudioServer Udp, int Port) Open()
     {
         if (_pool == null)
         {
             var ephemeral = new UdpAudioServer(0);
-            return (ephemeral, new IPEndPoint(_address, ephemeral.LocalEndPoint.Port));
+            return (ephemeral, ephemeral.LocalEndPoint.Port);
         }
 
         lock (_syncRoot)
@@ -82,7 +94,7 @@ public sealed class SimUdpEndpoints
                 }
 
                 _inUse.Add(port);
-                return (udp, new IPEndPoint(_address, port));
+                return (udp, port);
             }
         }
 
@@ -91,6 +103,10 @@ public sealed class SimUdpEndpoints
                 + "or publish more ports and add them to SIM_UDP_PORTS"
         );
     }
+
+    // The endpoint a device on this port advertises.
+    public IPEndPoint Advertised(int port, bool podEndpoint) =>
+        new(podEndpoint && HasPodEndpoint ? _podAddress : _address, port);
 
     // Returns a closed device's port to the pool.
     public void Release(UdpAudioServer udp, int port)

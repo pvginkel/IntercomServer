@@ -30,6 +30,8 @@ export const api = {
   removeSimDevice: (device: string) => send('DELETE', `/sim-devices/${id(device)}`),
   simAction: (device: string, action: 'click' | 'long_click') =>
     send('POST', `/sim-devices/${id(device)}/action`, { action }),
+  setSimPodEndpoint: (device: string, enabled: boolean) =>
+    send('POST', `/sim-devices/${id(device)}/pod-endpoint`, { enabled }),
 
   doorbell: () => send('POST', '/server/doorbell'),
   setAutoAccept: (enabled: boolean) => send('POST', '/server/auto-accept', { enabled }),

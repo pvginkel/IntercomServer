@@ -83,6 +83,12 @@ public static class ApiEndpoints
                 Run(() => sim.SendActionAsync(id, req.Action))
         );
 
+        api.MapPost(
+            "/sim-devices/{id}/pod-endpoint",
+            (string id, EnabledRequest req, SimDeviceManager sim) =>
+                Run(() => sim.SetPodEndpointAsync(id, req.Enabled))
+        );
+
         // ---- Server-level ----
         api.MapPost(
             "/server/doorbell",

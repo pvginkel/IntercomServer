@@ -17,12 +17,14 @@ public sealed record AutoAcceptRequest(bool Enabled);
 // endpoint is the equivalent read model for debugging and parity with the spec.
 public sealed record RealDeviceEntry(string Id, DeviceConfiguration? Config, DeviceState? State);
 
+// PodEndpoint is null where the device has no choice of endpoint (no SIM_ADVERTISE_HOST).
 public sealed record SimDeviceEntry(
     string Id,
     DeviceConfiguration Config,
     DeviceState State,
     DeviceLedAction? LedRed,
-    DeviceLedAction? LedGreen
+    DeviceLedAction? LedGreen,
+    bool? PodEndpoint
 );
 
 public sealed record DevicesSnapshot(

@@ -8,7 +8,14 @@ namespace IntercomTestWeb.Models;
 // The reused device DTOs (DeviceConfiguration / DeviceState / DeviceLedAction) keep their native
 // wire shape. "kind" is "real" (discovered over MQTT) or "sim" (a simulated device we host).
 
-public sealed record DeviceConfigMessage(string Kind, string Id, DeviceConfiguration Config)
+public sealed record DeviceConfigMessage(
+    string Kind,
+    string Id,
+    DeviceConfiguration Config,
+    // Simulated devices only, and only where they can choose: whether the device advertises its pod
+    // endpoint (SimUdpEndpoints). Absent otherwise.
+    bool? PodEndpoint = null
+)
 {
     public string Type => "device-config";
 }

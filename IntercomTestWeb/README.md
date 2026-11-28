@@ -78,10 +78,14 @@ never arrive. The task therefore sets:
 Set both or neither. With every port taken, adding a device fails, and so does startup when
 `Devices.json` holds more devices than ports.
 
-The price is a ChatGPT conversation from a simulated device. The server takes a device's microphone
-audio only from the endpoint the device advertises (`IntercomServer/ChatGpt/Conversation.cs`). A
-simulated device's packets reach the server from the pod IP, so the conversation does not hear it.
-What the server sends to the device still arrives.
+That breaks a ChatGPT conversation from a simulated device. The server takes a device's microphone
+audio only from the endpoint the device advertises (`IntercomServer/ChatGpt/Conversation.cs`), and a
+simulated device's packets reach the server from the pod IP, not from the load balancer's address. The
+**ChatGPT mode** checkbox on a simulated device's card fixes that for that device. It advertises the
+pod endpoint (the pod IP and the same port) instead, and republishes the configuration. With it on,
+the server hears the device, but a physical intercom's audio cannot reach it. Switch it between calls,
+because a conversation reads the endpoint when it starts. The setting is kept in `Devices.json`. The
+checkbox only shows when `SIM_ADVERTISE_HOST` is set, since otherwise the two endpoints are the same.
 
 ## Front-end development
 

@@ -90,15 +90,25 @@ public sealed class SimDeviceClient : IAsyncDisposable
             cancellationToken: cancellationToken
         );
 
-        await _client.PublishStringAsync(
+        await PublishConfiguration(cancellationToken);
+        await PublishState(cancellationToken);
+    }
+
+    // Republishes the retained configuration, as after the advertised endpoint changed. A client
+    // that is not connected skips it: its next connect announces the configuration anyway.
+    public async Task RepublishConfiguration()
+    {
+        if (_client.IsConnected)
+            await PublishConfiguration(_shutdownCts.Token);
+    }
+
+    private Task PublishConfiguration(CancellationToken cancellationToken) =>
+        _client.PublishStringAsync(
             $"intercom/client/{_device.DeviceId}/configuration",
             JsonSerializer.Serialize(_device.GetConfiguration(), IntercomJson.Options),
             retain: true,
             cancellationToken: cancellationToken
         );
-
-        await PublishState(cancellationToken);
-    }
 
     private async void OnDeviceStateChanged(object? sender, EventArgs e)
     {
