@@ -122,7 +122,8 @@ address, as a simulated device does.
 
 Each run leaves its data in `$DATA_DIR/calibrations/<UTC start>-<device id>/`: `recording.wav` (the
 raw microphone at 16 kHz, gaps zero-filled), `stream.wav` (the sweeps as sent), `result.json` (the
-analysis) and `run.json` (its last status, what it pushed, and the packet counts).
+analysis) and `run.json` (its last status, what it pushed, and the microphone's packet counts and
+payload sizes).
 
 ## Front-end development
 

@@ -83,6 +83,8 @@ public sealed class MicStreamAssemblerTests
         var result = assembler.Assemble();
 
         Assert.Equal([580, 1468], result.PacketBytes);
+        Assert.Equal(new Dictionary<int, int> { [580] = 6, [1468] = 4 }, result.PayloadSizes);
+        Assert.Equal(0, result.OffPattern);
         var from = 734;
         Assert.Equal(stream.Length - from, result.Samples.Length);
         Assert.Equal(stream[from..(3 * 1024)], result.Samples[..(3 * 1024 - from)]);
@@ -90,6 +92,25 @@ public sealed class MicStreamAssemblerTests
         Assert.Equal(stream[(3 * 1024 + 734)..], result.Samples[(3 * 1024 + 734 - from)..]);
         Assert.Equal(1, result.Missing);
         Assert.Equal(734, result.MissingSamples);
+    }
+
+    [Fact]
+    public void A_packet_off_the_pattern_is_counted_and_its_size_kept_beside_the_others()
+    {
+        var stream = Ramp(20 * 1024);
+        var packets = Split(stream, [1468, 580]);
+        // One 580-byte packet comes short, as a block cut short would send it.
+        packets[5] = packets[5][..(4 + 400)];
+        var assembler = new MicStreamAssembler();
+
+        foreach (var packet in packets)
+            assembler.Add(packet);
+        var result = assembler.Assemble();
+
+        Assert.Equal([1468, 580], result.PacketBytes);
+        Assert.Equal(new Dictionary<int, int> { [400] = 1, [580] = 19, [1468] = 20 }, result.PayloadSizes);
+        Assert.Equal(1, result.OffPattern);
+        Assert.Equal(stream.Length, result.Samples.Length);
     }
 
     [Fact]

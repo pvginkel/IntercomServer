@@ -101,7 +101,7 @@ public sealed class MicStreamAssembler
         }
 
         if (packets.Count == 0)
-            return new MicStream([], datagrams, 0, [], 0, -1, 0, 0, 0, 0, restarts);
+            return new MicStream([], datagrams, 0, [], new Dictionary<int, int>(), 0, 0, -1, 0, 0, 0, 0, restarts);
 
         // The first packet of each counter; a later one is a duplicate.
         var unique = new Dictionary<uint, byte[]>();
@@ -134,6 +134,7 @@ public sealed class MicStreamAssembler
         var seen = new HashSet<uint>();
         var duplicates = 0;
         var reordered = 0;
+        var offPattern = 0;
         long? previous = null;
         foreach (var (counter, payload) in packets)
         {
@@ -142,6 +143,9 @@ public sealed class MicStreamAssembler
                 duplicates++;
                 continue;
             }
+
+            if (payload.Length != pattern[(counter - first) % period])
+                offPattern++;
 
             if (previous != null && counter < previous)
                 reordered++;
@@ -161,11 +165,18 @@ public sealed class MicStreamAssembler
                 missingSamples += Slot(counter - first);
         }
 
+        var sizes = packets
+            .GroupBy(p => p.Payload.Length)
+            .OrderBy(group => group.Key)
+            .ToDictionary(group => group.Key, group => group.Count());
+
         return new MicStream(
             samples,
             datagrams,
             packets.Count,
             pattern,
+            sizes,
+            offPattern,
             first,
             last,
             (int)(last - first + 1 - unique.Count),
@@ -223,6 +234,8 @@ public sealed class MicStreamAssembler
 /// <param name="Datagrams">Every datagram added, a counter alone included.</param>
 /// <param name="Packets">The datagrams that carried audio, duplicates included.</param>
 /// <param name="PacketBytes">The payload sizes the packets repeat, from the first counter on.</param>
+/// <param name="PayloadSizes">Each payload size seen, in bytes, and how many packets had it, duplicates included.</param>
+/// <param name="OffPattern">The packets, duplicates not counted, whose payload is not their place's size in <paramref name="PacketBytes"/>.</param>
 /// <param name="Missing">Packets missing between the first counter and the last.</param>
 /// <param name="MissingSamples">The samples those packets would have carried.</param>
 /// <param name="Restarts">How often the counter started over (<see cref="MicStreamAssembler.RestartThreshold"/>).</param>
@@ -231,6 +244,8 @@ public sealed record MicStream(
     int Datagrams,
     int Packets,
     IReadOnlyList<int> PacketBytes,
+    IReadOnlyDictionary<int, int> PayloadSizes,
+    int OffPattern,
     long FirstCounter,
     long LastCounter,
     int Missing,

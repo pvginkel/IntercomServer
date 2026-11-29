@@ -262,11 +262,14 @@ internal sealed partial class CalibrationRun
 
         Logger.Information(
             "Calibrate on {Device}: {Samples} samples of microphone, {Missing} packets missing, "
-                + "packets of {PacketBytes} bytes; {Sent} datagrams sent, {Stalls} stalls",
+                + "packets of {PacketBytes} bytes ({PayloadSizes}, {OffPattern} off that pattern); "
+                + "{Sent} datagrams sent, {Stalls} stalls",
             DeviceId,
             microphone.Samples.Length,
             microphone.Missing,
             microphone.PacketBytes,
+            microphone.PayloadSizes,
+            microphone.OffPattern,
             _datagramsSent,
             _stalls
         );
@@ -644,6 +647,8 @@ internal sealed partial class CalibrationRun
                     mic.Datagrams,
                     mic.Packets,
                     mic.PacketBytes,
+                    mic.PayloadSizes,
+                    mic.OffPattern,
                     mic.FirstCounter,
                     mic.LastCounter,
                     mic.Missing,
