@@ -231,7 +231,9 @@ internal partial class Program
                         BackendModel = env("CHATGPT_BACKEND_MODEL") is { Length: > 0 } backendModel
                             ? backendModel
                             : new ChatGptConfiguration().BackendModel,
-                        Voice = env("CHATGPT_VOICE") is { Length: > 0 } voice ? voice : "marin",
+                        Voice = env("CHATGPT_VOICE") is { Length: > 0 } voice
+                            ? voice
+                            : new ChatGptConfiguration().Voice,
                         Locale = env("CHATGPT_LOCALE"),
                         Instructions = ResolveFileOrDefault(
                             "CHATGPT_INSTRUCTIONS_FILE",
@@ -248,7 +250,7 @@ internal partial class Program
                             : new ChatGptConfiguration().CloseOutTimeoutSeconds,
                         McpConfigFile = env("MCP_CONFIG_FILE") is { Length: > 0 } mcpFile
                             ? mcpFile
-                            : "mcpservers.json",
+                            : new ChatGptConfiguration().McpConfigFile,
                         DataDirectory = dataConfiguration.Directory,
                         DebugAudioDirectory = env("CHATGPT_DEBUG_AUDIO_DIR"),
                         MicGateThreshold = env("CHATGPT_MIC_GATE_THRESHOLD") is { Length: > 0 } micGate
