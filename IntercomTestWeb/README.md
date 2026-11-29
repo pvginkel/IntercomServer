@@ -53,17 +53,21 @@ target). TLS is out of scope and owned by the operator (D12); this is a plain-HT
 
 ### In the KubeCoder environment
 
+The app runs in the Intercom firmware environment only, beside the bench intercom. That
+environment's `.kubecoder/config.yaml`, in `pvginkel/Intercom`, carries IntercomServer, the `dotnet`
+toolchain, the ports and the secrets below; IntercomServer's own environment has none of them.
+
 Run the **Run IntercomTestWeb** VS Code task, then open
 `https://intercom-test.<env-id>.home/` (the task prints the URL). The task builds the SPA in the
 dev container, which has Node, and runs the backend in the `dotnet` sidecar with
 `-p:SkipSpaBuild=true`, because the sidecar has no Node. The port is published with TLS offloaded
-(`.kubecoder/config.yaml` `ports:`), which gives the browser the secure context it needs before it
+(that `config.yaml`'s `ports:`), which gives the browser the secure context it needs before it
 allows microphone access.
 
 The broker, `mosquitto.mosquitto-prd.svc.cluster.local`, takes no anonymous client. The task logs in
-with `$INTERCOM_TEST_MQTT_USERNAME` and `$INTERCOM_TEST_MQTT_PASSWORD`, which `config.yaml` projects
-from the catalog keys `mosquitto-username` and `mosquitto-password`. A refused login shows in the log
-as "MQTT connection lost (reason NormalDisconnection)", not as "not authorized".
+with `$INTERCOM_TEST_MQTT_USERNAME` and `$INTERCOM_TEST_MQTT_PASSWORD`, which that `config.yaml`
+projects from the catalog keys `mosquitto-username` and `mosquitto-password`. A refused login shows
+in the log as "MQTT connection lost (reason NormalDisconnection)", not as "not authorized".
 
 A simulated device advertises the endpoint the server and the real devices send its audio to. By
 default that is this host's first network address and an ephemeral UDP port, as in the WPF app. In
@@ -73,7 +77,7 @@ never arrive. The task therefore sets:
 | Variable | Value | Notes |
 |----------|-------|-------|
 | `SIM_ADVERTISE_HOST` | `<env-id>.home` | Advertised instead; resolved to IPv4 once at startup. It is the environment's load-balancer address. |
-| `SIM_UDP_PORTS` | `5101-5104` | The UDP ports `config.yaml` publishes there. Each device takes the first free one. Ports and ranges, comma-separated. |
+| `SIM_UDP_PORTS` | `5103-5106` | The UDP ports that `config.yaml` publishes there; the echo test holds 5101 and 5102. Each device takes the first free one. Ports and ranges, comma-separated. |
 
 Set both or neither. With every port taken, adding a device fails, and so does startup when
 `Devices.json` holds more devices than ports.

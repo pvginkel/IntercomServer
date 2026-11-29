@@ -43,41 +43,8 @@ tools:
 # what makes the same build possible from inside the environment.
 imageBuilder: true
 
-ports:
-  # IntercomTestWeb, the browser test harness, as the "Run IntercomTestWeb" task
-  # in .vscode/tasks.json starts it. TLS is offloaded because the browser grants
-  # the microphone over HTTPS only: https://intercom-test.<env-id>.home.
-  - name: intercom-test
-    port: 8081
-    type: http
-    sslOffload: true
-  # Its simulated devices' audio, one port per device. The LAN cannot route to
-  # the pod network (a Calico VXLAN overlay), so a real intercom's audio reaches
-  # a simulated device only on the environment's load-balancer address. The task
-  # has the app advertise <env-id>.home on these ports (SIM_UDP_PORTS); a fifth
-  # simulated device needs a fifth port here and there.
-  - name: sim-audio-1
-    port: 5101
-    type: udp
-  - name: sim-audio-2
-    port: 5102
-    type: udp
-  - name: sim-audio-3
-    port: 5103
-    type: udp
-  - name: sim-audio-4
-    port: 5104
-    type: udp
-
-secrets:
-  # The broker login the "Run IntercomTestWeb" task hands the app as MQTT_USERNAME
-  # and MQTT_PASSWORD. They are projected under other names because a projected
-  # secret reaches every command here, `kc project test` included. The suite's
-  # ServerHarness sets MQTT_HOST and MQTT_PORT but no credentials, so under the
-  # app's own names its in-process server would log in with the prd ones.
-  INTERCOM_TEST_MQTT_USERNAME: mosquitto-username
-  INTERCOM_TEST_MQTT_PASSWORD: mosquitto-password
-  # The OpenAI key for live sessions started from here, under its own name for
-  # the same reason: as OPENAI_API_KEY it would switch ChatGPT on in any server
-  # started in this environment.
-  INTERCOM_TEST_OPENAI_API_KEY: openai-api-key
+# No ports or secrets: IntercomServer and its IntercomTestWeb are run in the
+# Intercom firmware environment only, beside the bench intercom, and
+# pvginkel/Intercom's .kubecoder/config.yaml publishes the test web's ports and
+# projects the broker login and the OpenAI key there. This environment builds,
+# tests and lints.
