@@ -6,9 +6,9 @@ using Serilog;
 namespace IntercomTestWeb.Endpoints;
 
 // The /ws/events JSON push channel (§6.2). On connect the current state is replayed to the new
-// socket (server settings + every known real and simulated device), so the browser builds its store
-// purely from this stream — no snapshot/stream race. Thereafter the EventHub pushes incremental
-// updates as MQTT/sim-device changes arrive.
+// socket (server settings, every known real and simulated device, the latest Calibrate status per
+// device), so the browser builds its store purely from this stream — no snapshot/stream race.
+// Thereafter the EventHub pushes incremental updates as MQTT/sim-device changes arrive.
 public static class EventsEndpoint
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(EventsEndpoint));
@@ -22,7 +22,8 @@ public static class EventsEndpoint
                 EventHub hub,
                 DeviceRegistry registry,
                 SimDeviceManager sim,
-                SettingsStore settings
+                SettingsStore settings,
+                CalibrationService calibration
             ) =>
             {
                 if (!context.WebSockets.IsWebSocketRequest)
@@ -36,7 +37,7 @@ public static class EventsEndpoint
 
                 try
                 {
-                    ReplayState(connection, registry, sim, settings);
+                    ReplayState(connection, registry, sim, settings, calibration);
                     await ReceiveUntilClosed(socket, context.RequestAborted);
                 }
                 catch (Exception ex)
@@ -55,7 +56,8 @@ public static class EventsEndpoint
         EventConnection connection,
         DeviceRegistry registry,
         SimDeviceManager sim,
-        SettingsStore settings
+        SettingsStore settings,
+        CalibrationService calibration
     )
     {
         connection.Send(new ServerSettingsMessage(settings.AutoAccept));
@@ -83,6 +85,10 @@ public static class EventsEndpoint
                 )
             );
         }
+
+        // The latest Calibrate status per device, after the devices it is for.
+        foreach (var message in calibration.Snapshot())
+            connection.Send(message);
     }
 
     // The browser never sends on this socket; just drain until it closes so we notice the

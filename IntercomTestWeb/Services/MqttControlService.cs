@@ -201,6 +201,20 @@ public sealed partial class MqttControlService(
             JsonSerializer.Serialize(audioConfig, IntercomJson.Options)
         );
 
+    // Calibrate's: where the device sends its microphone, and whether it records. The firmware
+    // aborts on an endpoint it cannot parse, so the caller sends a literal "a.b.c.d:port".
+    public Task AddEndpointAsync(string id, string endpoint) =>
+        _client.PublishStringAsync($"intercom/client/{id}/set/add_endpoint", endpoint);
+
+    public Task RemoveEndpointAsync(string id, string endpoint) =>
+        _client.PublishStringAsync($"intercom/client/{id}/set/remove_endpoint", endpoint);
+
+    public Task SetRecordingAsync(string id, bool recording) =>
+        _client.PublishStringAsync(
+            $"intercom/client/{id}/set/recording",
+            recording ? "true" : "false"
+        );
+
     public async Task RemoveRealDeviceAsync(string id)
     {
         await _client.PublishBinaryAsync($"intercom/client/{id}/state", retain: true);

@@ -1,4 +1,7 @@
+using System.Text.Json.Serialization;
 using IntercomServer.Utils;
+using IntercomServer.Utils.Audio.Calibration;
+using IntercomTestWeb.Services;
 
 namespace IntercomTestWeb.Models;
 
@@ -32,3 +35,25 @@ public sealed record DevicesSnapshot(
     IReadOnlyList<SimDeviceEntry> SimDevices,
     bool AutoAccept
 );
+
+// A Calibrate run's status: GET/POST /api/devices/{id}/calibration, and the "calibration" event.
+// State is "running", "done", "failed" or "cancelled"; "done" only once the restore is confirmed.
+// Restored says the device's own audio_config and volume are confirmed back (or were never
+// changed). Result is set once the analysis is done, while the run may still be restoring. Error
+// and result are written as null, not left out, and the result's fields all are, a number that is
+// not finite as null (CalibrationJson).
+public sealed record CalibrationStatus(
+    string State,
+    string Step,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Error,
+    bool Restored,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    [property: JsonConverter(typeof(ResonanceResultJsonConverter))]
+        ResonanceResult? Result
+)
+{
+    public const string Running = "running";
+    public const string Done = "done";
+    public const string Failed = "failed";
+    public const string Cancelled = "cancelled";
+}

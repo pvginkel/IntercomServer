@@ -55,6 +55,40 @@ public static class ApiEndpoints
             (string id, MqttControlService mqtt) => Run(() => mqtt.RemoveRealDeviceAsync(id))
         );
 
+        // Calibrate (CalibrationService). POST starts a run: 202 with its status, 409 while a run
+        // goes on any device, 404 or 422 with the reason when a check fails. DELETE cancels the
+        // device's run, which then restores the intercom; GET is the device's latest status. Saving
+        // the notch it finds is the client's: it pushes the audio config through /audio-config.
+        api.MapPost(
+            "/devices/{id}/calibration",
+            (string id, CalibrationService calibration) =>
+            {
+                try
+                {
+                    return Results.Accepted($"/api/devices/{id}/calibration", calibration.Start(id));
+                }
+                catch (CalibrationRefusedException ex)
+                {
+                    return Results.Problem(ex.Message, statusCode: ex.StatusCode);
+                }
+            }
+        );
+
+        api.MapDelete(
+            "/devices/{id}/calibration",
+            (string id, CalibrationService calibration) =>
+            {
+                calibration.Cancel(id);
+                return Results.NoContent();
+            }
+        );
+
+        api.MapGet(
+            "/devices/{id}/calibration",
+            (string id, CalibrationService calibration) =>
+                calibration.Latest(id) is { } status ? Results.Ok(status) : Results.NotFound()
+        );
+
         // ---- Simulated devices ----
         api.MapPost(
             "/sim-devices",

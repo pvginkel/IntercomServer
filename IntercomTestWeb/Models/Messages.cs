@@ -48,3 +48,10 @@ public sealed record AecStatusMessage(string State, bool HasSample)
 {
     public string Type => "aec-status";
 }
+
+// A Calibrate run's status changed (CalibrationService). The latest per device is replayed to a new
+// connection.
+public sealed record CalibrationMessage(string Id, CalibrationStatus Status)
+{
+    public string Type => "calibration";
+}

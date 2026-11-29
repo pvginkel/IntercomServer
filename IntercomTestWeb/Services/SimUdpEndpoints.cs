@@ -65,8 +65,8 @@ public sealed class SimUdpEndpoints
     // SIM_ADVERTISE_HOST the two are the same address.
     public bool HasPodEndpoint => _pool != null;
 
-    // Opens the socket for a new simulated device and returns it with its port. Throws when every
-    // port of SIM_UDP_PORTS is taken.
+    // Opens the socket for a new simulated device, or for a Calibrate run, and returns it with its
+    // port. Throws when every port of SIM_UDP_PORTS is taken.
     public (UdpAudioServer Udp, int Port) Open()
     {
         if (_pool == null)

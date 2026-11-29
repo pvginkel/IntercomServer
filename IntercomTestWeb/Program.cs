@@ -48,12 +48,19 @@ try
     services.AddSingleton<SimUdpEndpoints>();
     services.AddSingleton<SimDeviceManager>();
     services.AddSingleton<MqttControlService>();
+    services.AddSingleton<CalibrationService>();
 
     // SimDeviceManager starts first so every simulated-device id is registered before the control
     // client subscribes and would otherwise treat a simulated device's retained configuration as a
     // real device.
     services.AddHostedService(sp => sp.GetRequiredService<SimDeviceManager>());
     services.AddHostedService(sp => sp.GetRequiredService<MqttControlService>());
+
+    // After the control client, so it stops first: a Calibrate run the stop cancels restores the
+    // intercom over that client, which can take a restart of the intercom. The host waits for it
+    // up to its shutdown timeout, so that is long enough for one.
+    services.AddHostedService(sp => sp.GetRequiredService<CalibrationService>());
+    services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromMinutes(2));
 
     var app = builder.Build();
 
