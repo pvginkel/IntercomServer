@@ -4,12 +4,31 @@ using static IntercomServer.Tests.Harness.Commands;
 namespace IntercomServer.Tests.Harness;
 
 /// <summary>
-/// Steps of the call state machine that a test builds on. Each asserts every command its step
-/// sends the devices it names, the sequences <c>CallRequestTests</c> and <c>CallTests</c> pin.
-/// Devices in a call are listed in the order they joined it, the order the server walks them in.
+/// Steps of the call state machine that a test builds on. Each but <see cref="DropAsync"/> asserts
+/// every command its step sends the devices it names, the sequences <c>CallRequestTests</c> and
+/// <c>CallTests</c> pin. Devices in a call are listed in the order they joined it, the order the
+/// server walks them in.
 /// </summary>
 internal static class Calls
 {
+    /// <summary>The ways a device drops out of a call or a ring, each a <see cref="DropAsync"/> takes.</summary>
+    public static readonly TheoryData<string> Drops = ["removed", "offline", "ready"];
+
+    /// <summary>
+    /// <paramref name="device"/> drops out as <paramref name="drop"/> says: <c>removed</c> by an
+    /// empty configuration, <c>offline</c> by the state its last will publishes, <c>online</c>
+    /// false, or <c>ready</c>, the message it sends after a reboot. It asserts nothing: what the
+    /// drop sends is the test's.
+    /// </summary>
+    public static Task DropAsync(TestDevice device, string drop) =>
+        drop switch
+        {
+            "removed" => device.PublishConfigurationAsync(null),
+            "offline" => device.PublishStateAsync(online: false),
+            "ready" => device.PublishAsync("ready", "true"),
+            _ => throw new ArgumentOutOfRangeException(nameof(drop), drop, null),
+        };
+
     /// <summary>
     /// <paramref name="caller"/> clicks with no call waiting or on, and it and each of
     /// <paramref name="rung"/> are sent the blinking red LED of a call being placed.

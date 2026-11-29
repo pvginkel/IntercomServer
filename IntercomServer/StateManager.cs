@@ -46,20 +46,21 @@ internal class StateManager
         // device that was chatting.
         _conversation.SessionEnded += async (_, device) => await CleanupChat(device);
 
+        // An async event handler: what it throws would take down the process, not reach the
+        // MQTT handler's log.
         _devices.DeviceRemoved += async (_, e) =>
         {
-            lock (_callState)
-                _ringing.Remove(e.Device);
-
-            await StopChat(e.Device);
-
             try
             {
-                await LeaveCall(e.Device);
+                await DropAsync(e.Device);
             }
             catch (Exception ex)
             {
-                Logger.Error(ex, "Failed to leave call");
+                Logger.Error(
+                    ex,
+                    "Failed to drop removed device {Device} from its call",
+                    e.Device.DeviceId
+                );
             }
         };
     }
@@ -72,18 +73,42 @@ internal class StateManager
     }
 
     // A device that has gone offline (typically surfaced by its retained last-will state
-    // message, "online": false) can no longer hang up from its own button, so stop any
-    // conversation it was holding here.
+    // message, "online": false) can no longer hang up from its own button, so it drops out.
     public async Task HandleDeviceState(Device device)
     {
         if (device.State?.Online == false)
-            await StopChat(device);
+            await DropAsync(device);
     }
 
-    // A device announces it is ready right after (re)booting. If it was chatting before the
-    // reboot, that conversation is now orphaned — the device will never send the click that
-    // ends it — so stop it here.
-    public Task HandleDeviceReady(Device device) => StopChat(device);
+    // A device announces it is ready right after (re)booting. Whatever it took part in before the
+    // reboot is lost to it, and it will never send the click that ends it, so it drops out.
+    public Task HandleDeviceReady(Device device) => DropAsync(device);
+
+    // A device that is removed, goes offline or reboots drops out of everything it took part in:
+    // its conversation is stopped, it is rung no more, a call it placed stops ringing the others,
+    // and it leaves the call it is in. It is sent nothing itself: it is gone, or has just booted.
+    private async Task DropAsync(Device device)
+    {
+        await StopChat(device);
+
+        lock (_callState)
+            _ringing.Remove(device);
+
+        if (_callingDevice == device)
+        {
+            Logger.Information(
+                "Device {Device} dropped out while its call rang, so the call was cancelled",
+                device.DeviceId
+            );
+
+            _callingAlarm?.Dispose();
+            _callingAlarm = null;
+
+            await ClearRing();
+        }
+
+        await LeaveCall(device);
+    }
 
     private async Task StopChat(Device device)
     {
@@ -267,6 +292,12 @@ internal class StateManager
 
         await _callingDevice.SetRedLed(_client, Constants.LedOff);
 
+        await ClearRing();
+    }
+
+    // Turns off the red LED of each device the call rings, and stops the ring.
+    private async Task ClearRing()
+    {
         foreach (var item in _ringing)
         {
             await item.SetRedLed(_client, Constants.LedOff);

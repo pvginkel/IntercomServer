@@ -9,8 +9,10 @@ namespace IntercomServer.Tests;
 /// device in it the endpoint its new peer's configuration advertises, on <c>set/add_endpoint</c>,
 /// and the joiner theirs, and turns the joiner's green LED and recording on. During a call, a
 /// click from a device outside it joins it, and one from a device in it ends it for everyone,
-/// each endpoint removed on <c>set/remove_endpoint</c>. A device removed from the server leaves
-/// the call. Under auto-accept, a request puts every device it would ring straight into the call.
+/// each endpoint removed on <c>set/remove_endpoint</c>. A device that is removed from the server,
+/// goes offline or reports ready after a reboot leaves the call, sent nothing itself: the others
+/// drop its endpoint and talk on. Under auto-accept, a request puts every device it would ring
+/// straight into the call.
 /// </summary>
 public sealed class CallTests
 {
@@ -108,29 +110,32 @@ public sealed class CallTests
         await Calls.AssertNoCallAsync(caller, answerer, joiner);
     }
 
-    [Fact]
-    public async Task A_device_removed_during_a_call_leaves_it_and_the_others_talk_on()
+    [Theory]
+    [MemberData(nameof(Calls.Drops), MemberType = typeof(Calls))]
+    public async Task A_device_removed_offline_or_rebooted_during_a_call_leaves_it_and_the_others_talk_on(
+        string drop
+    )
     {
         await using var harness = await ServerHarness.StartAsync();
         var caller = await harness.AddDeviceAsync("0x0a0001");
         var answerer = await harness.AddDeviceAsync("0x0a0002");
-        var removed = await harness.AddDeviceAsync("0x0a0003");
+        var dropped = await harness.AddDeviceAsync("0x0a0003");
         await caller.ComeOnlineAsync();
         await answerer.ComeOnlineAsync();
-        await removed.ComeOnlineAsync();
-        await Calls.StartAsync(caller, answerer, removed);
-        await Calls.JoinAsync(removed, caller, answerer);
+        await dropped.ComeOnlineAsync();
+        await Calls.StartAsync(caller, answerer, dropped);
+        await Calls.JoinAsync(dropped, caller, answerer);
 
-        await removed.PublishConfigurationAsync(null);
+        await Calls.DropAsync(dropped, drop);
 
         // The others drop its endpoint, and the device itself is sent nothing.
-        await caller.ExpectCommandsAsync(RemoveEndpoint(removed.Endpoint));
-        await answerer.ExpectCommandsAsync(RemoveEndpoint(removed.Endpoint));
+        await caller.ExpectCommandsAsync(RemoveEndpoint(dropped.Endpoint));
+        await answerer.ExpectCommandsAsync(RemoveEndpoint(dropped.Endpoint));
 
-        // The call goes on between the other two, and ends without it.
+        // The call goes on between the other two, and ends without it; back, its click calls.
         await Calls.EndAsync(answerer, caller, answerer);
-        await removed.ComeOnlineAsync();
-        await Calls.AssertNoCallAsync(removed, caller, answerer);
+        await dropped.ComeOnlineAsync();
+        await Calls.AssertNoCallAsync(dropped, caller, answerer);
     }
 
     [Fact]
