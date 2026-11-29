@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import type { RealDevice } from '../store';
+import type { AudioConfiguration } from '../types';
 import { Led } from './Led';
 import { AudioConfigDialog } from './AudioConfigDialog';
 
@@ -11,7 +12,9 @@ export function RealDeviceCard({ device }: { device: RealDevice }) {
   const offline = state?.online === false;
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
-  const [showConfig, setShowConfig] = useState(false);
+  // The configuration the dialog was opened with. A restarting intercom publishes states without
+  // audio_config (its last will), so the dialog must not depend on the live state to stay open.
+  const [configDialog, setConfigDialog] = useState<AudioConfiguration | null>(null);
 
   const name = device.config?.device?.name ?? device.id;
   const volume = drag ?? state?.volume ?? 0;
@@ -80,7 +83,7 @@ export function RealDeviceCard({ device }: { device: RealDevice }) {
       <div className="card-actions">
         <button
           disabled={offline || busy || !state?.audio_config}
-          onClick={() => setShowConfig(true)}
+          onClick={() => state?.audio_config && setConfigDialog(state.audio_config)}
         >
           Configure
         </button>
@@ -94,11 +97,11 @@ export function RealDeviceCard({ device }: { device: RealDevice }) {
           Remove
         </button>
       </div>
-      {showConfig && state?.audio_config && (
+      {configDialog && (
         <AudioConfigDialog
           deviceId={device.id}
-          initial={state.audio_config}
-          onClose={() => setShowConfig(false)}
+          initial={configDialog}
+          onClose={() => setConfigDialog(null)}
         />
       )}
     </div>

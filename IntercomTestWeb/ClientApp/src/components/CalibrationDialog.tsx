@@ -195,7 +195,10 @@ export function CalibrationDialog({
 
         {running && (
           <>
-            <p className="cal-step">{current?.step}</p>
+            <p className="cal-step">
+              {current?.step}
+              {device?.state?.online === false && ' (the intercom is offline for a moment)'}
+            </p>
             <p className="cal-note">
               The intercom plays sweeps out loud and restarts twice. This takes about a minute.
             </p>
