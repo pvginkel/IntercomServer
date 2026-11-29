@@ -30,8 +30,8 @@ public sealed record ResonanceResult(
     public ResonanceFailure? Failure { get; init; }
 
     /// <summary>
-    /// The proposed notch's frequency: <see cref="FrequencyHz"/> to a whole hertz; null when it is
-    /// off or failed.
+    /// The proposed notch's frequency, a whole hertz: fitted, or <see cref="FrequencyHz"/> rounded
+    /// where the cut is capped at 10 dB; null when it is off or failed.
     /// </summary>
     public double? NotchHz { get; init; }
 

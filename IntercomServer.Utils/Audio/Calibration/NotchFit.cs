@@ -64,19 +64,26 @@ internal readonly record struct Notch(double FrequencyHz, double GainDb, double 
 
 /// <summary>
 /// The playback notch fitted to a measured peak, so that it flattens the peak: the firmware's
-/// PeakingFilter at the plan's sample rate, at the detected peak's frequency, its gain and Q chosen
-/// by least squares against the mean response in dB around the peak, with a free baseline offset.
+/// PeakingFilter at the plan's sample rate, its frequency, gain and Q chosen by least squares
+/// against the mean response in dB around the peak, with a free baseline offset.
 /// </summary>
 /// <remarks>
 /// The fit's points are the response on a 1/192-octave grid over the search band. The peak's lobe
 /// runs from the peak down either side to the first minimum the response rises more than 1 dB
 /// from; the fit takes the part of the lobe above three quarters of the way down from the peak to
 /// the higher of the two minima. A dip beside the peak, or a slope the peak sits on, is so left out
-/// rather than pulling the baseline. The frequency is the detected peak's, the runs' median, to a
-/// whole hertz: the steadiest number the measurement gives, where a fitted one drifts toward the
-/// broader flank of a lopsided peak and leaves more of its top. The gain is held within -10 to
-/// 0 dB, and Q within 1 to 30; the gain is then held to no more than the peak's own height above
-/// the fitted baseline. The proposal is rounded to 0.1 dB and Q 0.1.
+/// rather than pulling the baseline. The gain is held within -10 to 0 dB, and Q within 1 to 30;
+/// the gain is then held to no more than the peak's own height above the fitted baseline.
+///
+/// The frequency is fitted first, within 5% of the detected peak: where the notch can flatten the
+/// peak, a free frequency flattens a lopsided one best (intercom_10's peak keeps -0.8 dB of
+/// itself, against +1.3 dB with the notch on the detected peak). Where that fit's cut lands on
+/// the 10 dB cap, the notch cannot flatten the peak, and it is fitted again at the detected
+/// peak's frequency, the runs' median to a whole hertz, for its gain and Q alone: a capped notch
+/// that drifts toward a lopsided peak's broader flank leaves more of the peak's top (intercom_6's
+/// keeps 5.3 dB fitted free, 4.4 dB centred on the peak).
+///
+/// The proposal is rounded to a whole hertz, 0.1 dB and Q 0.1.
 /// </remarks>
 internal static class NotchFit
 {
@@ -86,8 +93,9 @@ internal static class NotchFit
     private const int PointsPerOctave = 192;
     private const double LobeHysteresisDb = 1;
     private const double RegionDepth = 0.75;
+    private const double FrequencyRange = 0.05;
 
-    /// <summary>The notch, rounded, at detectedHz that flattens the mean response's peak there.</summary>
+    /// <summary>The notch, rounded, that flattens the mean response's peak at detectedHz.</summary>
     public static Notch Fit(
         double[] meanPower,
         double binHz,
@@ -130,48 +138,63 @@ internal static class NotchFit
         }
         first = Math.Max(0, Math.Min(first, peak - 2));
         last = Math.Min(count - 1, Math.Max(last, peak + 2));
+        var problem = new Problem(sampleRate, grid[first..(last + 1)], response[first..(last + 1)]);
 
-        var frequency = Math.Round(detectedHz);
-        var problem = new Problem(
-            sampleRate,
-            frequency,
-            grid[first..(last + 1)],
-            response[first..(last + 1)]
-        );
-        // The parameters are the gain and ln Q.
-        double[] lower = [-MaxCutDb, Math.Log(MinQ)];
-        double[] upper = [0, Math.Log(MaxQ)];
-
-        // A coarse search for the start, then a compass search down to well below the rounding.
-        var best = new[] { -MaxCutDb / 2, Math.Log(4) };
-        var bestCost = double.MaxValue;
-        for (var g = -MaxCutDb; g < 0; g += 0.5)
+        var low = Math.Max(detectedHz * (1 - FrequencyRange), grid[first]);
+        var high = Math.Min(detectedHz * (1 + FrequencyRange), grid[last]);
+        if (!(low < high))
         {
-            for (var lnQ = lower[1]; lnQ <= upper[1] + 1e-9; lnQ += Math.Log(1.1))
+            low = high = Math.Clamp(detectedHz, grid[first], grid[last]);
+        }
+        var best = Solve(problem, response[peak], low, high);
+        if (Math.Round(best[1], 1) <= -MaxCutDb)
+        {
+            var pinned = Math.Round(detectedHz);
+            best = Solve(problem, response[peak], pinned, pinned);
+        }
+
+        var gain = Math.Round(best[1], 1);
+        return gain >= 0
+            ? new Notch(0, 0, 0)
+            : new Notch(Math.Round(best[0]), gain, Math.Clamp(Math.Round(Math.Exp(best[2]), 1), MinQ, MaxQ));
+    }
+
+    /// <summary>
+    /// The least-squares notch with its frequency in [low, high] (one frequency where they are
+    /// equal), as frequency, gain and ln Q: a coarse search for the start, then a compass search
+    /// down to well below the rounding, then the cut held to the peak's height above the baseline.
+    /// </summary>
+    private static double[] Solve(Problem problem, double peakDb, double low, double high)
+    {
+        double[] lower = [low, -MaxCutDb, Math.Log(MinQ)];
+        double[] upper = [high, 0, Math.Log(MaxQ)];
+        var best = new[] { low, -MaxCutDb / 2, Math.Log(4) };
+        var bestCost = double.MaxValue;
+        for (var f = low; f <= high + 1e-9; f += Math.Max(1, (high - low) / 40))
+        {
+            for (var g = -MaxCutDb; g < 0; g += 0.5)
             {
-                var cost = problem.Cost([g, lnQ], out _);
-                if (cost < bestCost)
+                for (var lnQ = lower[2]; lnQ <= upper[2] + 1e-9; lnQ += Math.Log(1.1))
                 {
-                    bestCost = cost;
-                    best = [g, lnQ];
+                    var cost = problem.Cost([f, g, lnQ], out _);
+                    if (cost < bestCost)
+                    {
+                        bestCost = cost;
+                        best = [f, g, lnQ];
+                    }
                 }
             }
         }
         best = Refine(problem, best, lower, upper, fixedGain: false);
 
-        // The cut stays within the peak's own height above the baseline the fit puts under it.
         problem.Cost(best, out var baseline);
-        var height = response[peak] - baseline;
-        if (-best[0] > height)
+        var height = peakDb - baseline;
+        if (-best[1] > height)
         {
-            best[0] = -Math.Max(0, height);
+            best[1] = -Math.Max(0, height);
             best = Refine(problem, best, lower, upper, fixedGain: true);
         }
-
-        var gain = Math.Round(best[0], 1);
-        return gain >= 0
-            ? new Notch(0, 0, 0)
-            : new Notch(frequency, gain, Math.Clamp(Math.Round(Math.Exp(best[1]), 1), MinQ, MaxQ));
+        return best;
     }
 
     // From the peak down one side to the lowest point before the response rises more than the
@@ -193,17 +216,21 @@ internal static class NotchFit
         return minimum;
     }
 
+    // A compass search over the parameters whose bounds leave them room, the gain held where it
+    // is fixed.
     private static double[] Refine(Problem problem, double[] start, double[] lower, double[] upper, bool fixedGain)
     {
         var best = (double[])start.Clone();
         var bestCost = problem.Cost(best, out _);
-        double[] steps = [0.25, 0.05];
-        while (steps[0] > 1e-3 || steps[1] > 1e-4)
+        double[] steps = [0.25, 0.25, 0.05];
+        double[] smallest = [1e-3, 1e-3, 1e-4];
+        bool[] free = [lower[0] < upper[0], !fixedGain, true];
+        while (Enumerable.Range(0, 3).Any(p => free[p] && steps[p] > smallest[p]))
         {
             var improved = false;
-            for (var p = 0; p < 2; p++)
+            for (var p = 0; p < 3; p++)
             {
-                if (p == 0 && fixedGain)
+                if (!free[p])
                 {
                     continue;
                 }
@@ -222,31 +249,31 @@ internal static class NotchFit
             }
             if (!improved)
             {
-                steps[0] /= 2;
-                steps[1] /= 2;
+                for (var p = 0; p < 3; p++)
+                {
+                    steps[p] /= 2;
+                }
             }
         }
         return best;
     }
 
     /// <summary>
-    /// The least-squares problem: the response plus the notch at its frequency in dB, against the
-    /// best constant, the baseline; its parameters are the gain and ln Q.
+    /// The least-squares problem: the response plus the notch in dB, against the best constant,
+    /// the baseline; its parameters are the frequency, the gain and ln Q.
     /// </summary>
     private sealed class Problem
     {
         private readonly double _sampleRate;
-        private readonly double _frequency;
         private readonly double[] _response;
         private readonly double[] _cos1;
         private readonly double[] _sin1;
         private readonly double[] _cos2;
         private readonly double[] _sin2;
 
-        public Problem(double sampleRate, double frequency, double[] frequencies, double[] response)
+        public Problem(double sampleRate, double[] frequencies, double[] response)
         {
             _sampleRate = sampleRate;
-            _frequency = frequency;
             _response = response;
             _cos1 = new double[frequencies.Length];
             _sin1 = new double[frequencies.Length];
@@ -264,7 +291,7 @@ internal static class NotchFit
 
         public double Cost(double[] p, out double baseline)
         {
-            var coefficients = new Notch(_frequency, p[0], Math.Exp(p[1])).Exact(_sampleRate);
+            var coefficients = new Notch(p[0], p[1], Math.Exp(p[2])).Exact(_sampleRate);
             Span<double> corrected = _response.Length <= 512 ? stackalloc double[_response.Length] : new double[_response.Length];
             var sum = 0.0;
             for (var i = 0; i < _response.Length; i++)

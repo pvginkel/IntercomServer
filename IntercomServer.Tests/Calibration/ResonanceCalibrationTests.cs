@@ -6,9 +6,10 @@ namespace IntercomServer.Tests.Calibration;
 /// Calibrate's sweeps and their analysis: the stream is a lead silence, then each log sweep at
 /// its RMS level followed by its gap of silence. Played through a synthetic intercom — a case
 /// resonance, a roll-off below it and a second peak above it, a delay, noise, a mild nonlinearity
-/// and lost packets — its recording gives the resonance's frequency within a hertz, and a notch at
-/// that frequency fitted to the peak: a small resonance's own gain and Q, a big one's cut capped at
-/// 10 dB. A unit with no peak in the search band has its notch off. A recording of noise alone, one
+/// and lost packets — its recording gives the resonance's frequency within a hertz, and a notch
+/// fitted to the peak: a small resonance's own gain and Q, a big one's cut capped at 10 dB. A notch
+/// that can flatten a lopsided peak keeps its fitted frequency; one capped at 10 dB sits on the
+/// detected peak. A unit with no peak in the search band has its notch off. A recording of noise alone, one
 /// too short, a clipping microphone, sweeps too quiet above the noise and sweeps that disagree on
 /// the peak fail, with no notch.
 /// </summary>
@@ -90,7 +91,7 @@ public sealed class ResonanceCalibrationTests
 
         Assert.Null(result.Failure);
         Assert.InRange(result.FrequencyHz!.Value, 236, 238);
-        Assert.Equal(Math.Round(result.FrequencyHz!.Value), result.NotchHz);
+        Assert.InRange(result.NotchHz!.Value, 236, 238);
         Assert.InRange(result.NotchDb!.Value, -9, -7);
         Assert.InRange(result.NotchQ!.Value, 7, 9);
         // The notch flattens the peak: what is left of it around 237 Hz is flat within a decibel
@@ -101,6 +102,48 @@ public sealed class ResonanceCalibrationTests
             .Select(j => result.CorrectedResponseDb[j])
             .ToArray();
         Assert.InRange(around.Max() - around.Min(), 0, 1.5);
+    }
+
+    [Fact]
+    public void A_notch_that_can_flatten_a_lopsided_peak_keeps_the_frequency_it_is_fitted_to()
+    {
+        // The shoulder below the resonance draws the fitted notch about 2 Hz under the peak.
+        var intercom = new SyntheticIntercom
+        {
+            ResonanceHz = 237,
+            ResonanceDb = 8,
+            ResonanceQ = 8,
+            SecondPeak = false,
+            ShoulderDb = 3,
+        };
+
+        var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
+
+        Assert.Null(result.Failure);
+        Assert.True(result.NotchDb > -10, $"notch {result.NotchDb} dB");
+        Assert.NotEqual(Math.Round(result.FrequencyHz!.Value), result.NotchHz);
+        Assert.InRange(result.NotchHz!.Value, result.FrequencyHz.Value * 0.95, result.FrequencyHz.Value * 1.05);
+    }
+
+    [Fact]
+    public void A_notch_capped_at_10_dB_sits_on_the_detected_peak()
+    {
+        // The same lopsided peak, too tall to flatten: fitted freely, the notch would sit about
+        // 2 Hz under it.
+        var intercom = new SyntheticIntercom
+        {
+            ResonanceHz = 237,
+            ResonanceDb = 20,
+            ResonanceQ = 8,
+            SecondPeak = false,
+            ShoulderDb = 10,
+        };
+
+        var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
+
+        Assert.Null(result.Failure);
+        Assert.Equal(-10, result.NotchDb);
+        Assert.Equal(Math.Round(result.FrequencyHz!.Value), result.NotchHz);
     }
 
     [Fact]
@@ -230,9 +273,10 @@ public sealed class ResonanceCalibrationTests
 /// <summary>
 /// An intercom's speaker and microphone, simulated: the stream played at a gain, the speaker's
 /// roll-off below 150 Hz, the case resonance (by default +20 dB at Q 16; a resonance by sweep
-/// changes between sweeps, in their gaps), a second peak at 420 Hz unless it is left out, the
-/// microphone's mild compression (a small cubic term), 1.3 s of delay, white noise at -70 dBFS,
-/// int16, and a 20 ms run of zeros for each lost packet.
+/// changes between sweeps, in their gaps), a second peak at 420 Hz unless it is left out, a broad
+/// shoulder at 215 Hz where one is asked for, the microphone's mild compression (a small cubic
+/// term), 1.3 s of delay, white noise at -70 dBFS, int16, and a 20 ms run of zeros for each lost
+/// packet.
 /// </summary>
 file sealed class SyntheticIntercom
 {
@@ -247,6 +291,8 @@ file sealed class SyntheticIntercom
     public double ResonanceQ { get; init; } = 16;
 
     public bool SecondPeak { get; init; } = true;
+
+    public double ShoulderDb { get; init; }
 
     public double GainDb { get; init; }
 
@@ -279,6 +325,10 @@ file sealed class SyntheticIntercom
         if (SecondPeak)
         {
             Biquad.Peak(420, 10, 4).Apply(signal);
+        }
+        if (ShoulderDb != 0)
+        {
+            Biquad.Peak(215, ShoulderDb, 3).Apply(signal);
         }
 
         var random = new Random(1234);
