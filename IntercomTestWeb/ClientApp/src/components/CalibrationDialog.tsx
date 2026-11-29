@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { setCalibration, useStore } from '../store';
-import type { CalibrationResult } from '../types';
+import type { AudioConfiguration, CalibrationResult } from '../types';
 
 const W = 600;
 const H = 300;
@@ -25,9 +25,11 @@ export function ResponsePlot({
   currentHz,
 }: {
   result: CalibrationResult;
+  // Undefined when the device's current notch is off.
   currentHz?: number;
 }) {
   const freqs = result.frequencies_hz;
+  const corrected = result.corrected_response_db?.length === freqs.length ? result.corrected_response_db : [];
   const runs = (result.run_responses_db ?? []).filter((run) => run.length === freqs.length);
   const fMin = freqs[0];
   const fMax = freqs[freqs.length - 1];
@@ -36,7 +38,7 @@ export function ResponsePlot({
 
   let lo = Infinity;
   let hi = -Infinity;
-  for (const curve of [result.response_db, ...runs]) {
+  for (const curve of [result.response_db, corrected, ...runs]) {
     for (const v of curve) {
       if (Number.isFinite(v)) {
         lo = Math.min(lo, v);
@@ -101,6 +103,21 @@ export function ResponsePlot({
         <path key={i} className="run" d={path(run)} />
       ))}
       <path className="mean" d={path(result.response_db)} />
+      {corrected.length > 0 && <path className="corrected" d={path(corrected)} />}
+      <g>
+        <line className="mean" x1={W - 190} x2={W - 170} y1={M.top + 8} y2={M.top + 8} />
+        <text x={W - 165} y={M.top + 12}>
+          measured mean
+        </text>
+        {corrected.length > 0 && (
+          <>
+            <line className="corrected" x1={W - 190} x2={W - 170} y1={M.top + 22} y2={M.top + 22} />
+            <text x={W - 165} y={M.top + 26}>
+              with the notch applied
+            </text>
+          </>
+        )}
+      </g>
       {currentHz !== undefined && inRange(currentHz) && (
         <line className="current" x1={x(currentHz)} x2={x(currentHz)} y1={M.top} y2={H - M.bottom}>
           <title>{`Current notch: ${hz(currentHz)}`}</title>
@@ -112,7 +129,7 @@ export function ResponsePlot({
           <text
             className="detected-label"
             x={x(detected) + (x(detected) > W - 80 ? -4 : 4)}
-            y={M.top + 11}
+            y={H - M.bottom - 6}
             textAnchor={x(detected) > W - 80 ? 'end' : 'start'}
           >
             {hz(detected)}
@@ -130,7 +147,7 @@ export function CalibrationDialog({
 }: {
   deviceId: string;
   onClose: () => void;
-  onApplied?: (hz: number) => void;
+  onApplied?: (notch: Pick<AudioConfiguration, 'playback_notch_hz' | 'playback_notch_db' | 'playback_notch_q'>) => void;
 }) {
   const store = useStore();
   const status = store.calibration[deviceId];
@@ -165,16 +182,25 @@ export function CalibrationDialog({
     onClose();
   };
 
+  const latestConfig = device?.state?.audio_config;
+  const notchDb = result?.notch_db ?? null;
+  const proposalOff = notchDb === 0;
+  const proposal = notchDb === null || !latestConfig
+    ? null
+    : proposalOff
+      ? { playback_notch_hz: latestConfig.playback_notch_hz, playback_notch_db: 0, playback_notch_q: latestConfig.playback_notch_q }
+      : result?.notch_hz != null && result.notch_q != null
+        ? { playback_notch_hz: result.notch_hz, playback_notch_db: notchDb, playback_notch_q: result.notch_q }
+        : null;
   const roundedHz = result?.frequency_hz != null ? Math.round(result.frequency_hz) : null;
 
   const onOk = () => {
-    const latest = device?.state?.audio_config;
-    if (roundedHz === null || !latest) return;
+    if (!proposal || !latestConfig) return;
     setBusy(true);
     api
-      .setAudioConfig(deviceId, { ...latest, playback_notch_hz: roundedHz })
+      .setAudioConfig(deviceId, { ...latestConfig, ...proposal })
       .then(() => {
-        onApplied?.(roundedHz);
+        onApplied?.(proposal);
         onClose();
       })
       .catch((error) => {
@@ -184,7 +210,8 @@ export function CalibrationDialog({
   };
 
   const errorText = startError ?? current?.error ?? result?.error ?? null;
-  const waiting = running && roundedHz !== null;
+  const hasProposal = notchDb !== null;
+  const waiting = running && hasProposal;
 
   return (
     <div className="modal-backdrop" onClick={cancelAndClose}>
@@ -209,7 +236,21 @@ export function CalibrationDialog({
 
         {curve && (
           <>
-            <ResponsePlot result={curve} currentHz={device?.state?.audio_config?.playback_notch_hz} />
+            {hasProposal && (
+              <p className="cal-proposal">
+                {proposalOff
+                  ? 'Proposed notch: off — no resonance found'
+                  : `Proposed notch: ${result?.notch_hz} Hz, ${result?.notch_db?.toFixed(1)} dB, Q ${result?.notch_q?.toFixed(1)}`}
+              </p>
+            )}
+            <ResponsePlot
+              result={curve}
+              currentHz={
+                latestConfig && latestConfig.playback_notch_db !== 0
+                  ? latestConfig.playback_notch_hz
+                  : undefined
+              }
+            />
             <dl className="cal-results">
               <dt>Detected</dt>
               <dd>{roundedHz !== null ? hz(roundedHz) : 'none'}</dd>
@@ -233,12 +274,12 @@ export function CalibrationDialog({
         <div className="modal-actions">
           {waiting && <span className="cal-note">Waiting for the intercom to come back…</span>}
           <span className="spacer" />
-          {done || waiting ? (
+          {(done && hasProposal) || waiting ? (
             <>
               <button
                 className="primary"
                 onClick={onOk}
-                disabled={waiting || busy || roundedHz === null || !device?.state?.audio_config}
+                disabled={waiting || busy || !proposal}
               >
                 OK
               </button>

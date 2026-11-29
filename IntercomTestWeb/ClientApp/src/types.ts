@@ -69,6 +69,12 @@ export interface CalibrationResult {
   frequencies_hz: number[];
   response_db: number[];
   run_responses_db: number[][];
+  // The proposed notch, rounded. notch_db 0 means off (no resonance); all null when the run failed.
+  notch_hz: number | null;
+  notch_db: number | null;
+  notch_q: number | null;
+  // The mean response with the proposed notch applied; empty when nothing was measured.
+  corrected_response_db: number[];
   warnings?: string[];
 }
 

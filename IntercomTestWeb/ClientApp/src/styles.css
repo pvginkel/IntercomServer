@@ -386,3 +386,15 @@ select {
 .cal-results dd {
   margin: 0;
 }
+
+.cal-proposal {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cal-plot .corrected {
+  fill: none;
+  stroke: #16a34a;
+  stroke-width: 2.5;
+}

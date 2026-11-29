@@ -152,7 +152,14 @@ export function AudioConfigDialog({
     {calibrating && (
       <CalibrationDialog
         deviceId={deviceId}
-        onApplied={(hz) => setField('playback_notch_hz', String(hz))}
+        onApplied={(notch) =>
+          setValues((prev) => ({
+            ...prev,
+            playback_notch_hz: String(notch.playback_notch_hz),
+            playback_notch_db: String(notch.playback_notch_db),
+            playback_notch_q: String(notch.playback_notch_q),
+          }))
+        }
         onClose={() => setCalibrating(false)}
       />
     )}
