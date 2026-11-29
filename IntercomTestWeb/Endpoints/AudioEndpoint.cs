@@ -14,7 +14,12 @@ public static class AudioEndpoint
     {
         app.Map(
             "/ws/audio/{simDeviceId}",
-            async (HttpContext context, string simDeviceId, SimDeviceManager sim) =>
+            async (
+                HttpContext context,
+                string simDeviceId,
+                SimDeviceManager sim,
+                IHostApplicationLifetime lifetime
+            ) =>
             {
                 if (!context.WebSockets.IsWebSocketRequest)
                 {
@@ -31,9 +36,15 @@ public static class AudioEndpoint
 
                 using var socket = await context.WebSockets.AcceptWebSocketAsync();
 
+                // Ended by the app's stop too, as /ws/events is (EventsEndpoint).
+                using var ended = CancellationTokenSource.CreateLinkedTokenSource(
+                    context.RequestAborted,
+                    lifetime.ApplicationStopping
+                );
+
                 try
                 {
-                    await bridge.RunBrowserConnection(socket, context.RequestAborted);
+                    await bridge.RunBrowserConnection(socket, ended.Token);
                 }
                 catch (Exception ex)
                 {

@@ -23,7 +23,8 @@ public static class EventsEndpoint
                 DeviceRegistry registry,
                 SimDeviceManager sim,
                 SettingsStore settings,
-                CalibrationService calibration
+                CalibrationService calibration,
+                IHostApplicationLifetime lifetime
             ) =>
             {
                 if (!context.WebSockets.IsWebSocketRequest)
@@ -38,7 +39,15 @@ public static class EventsEndpoint
                 try
                 {
                     ReplayState(connection, registry, sim, settings, calibration);
-                    await ReceiveUntilClosed(socket, context.RequestAborted);
+
+                    // Ended by the app's stop too. Kestrel's stop waits for an open socket up to the
+                    // host's shutdown timeout, and the hosted services stop only after it: a page
+                    // left open would hold off Calibrate's restore and the sim ports for that long.
+                    using var ended = CancellationTokenSource.CreateLinkedTokenSource(
+                        context.RequestAborted,
+                        lifetime.ApplicationStopping
+                    );
+                    await ReceiveUntilClosed(socket, ended.Token);
                 }
                 catch (Exception ex)
                 {
