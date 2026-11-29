@@ -150,7 +150,10 @@ public sealed class ConversationMicrophoneTests
     public void The_gate_hands_on_as_many_bytes_as_it_takes_and_silence_while_closed()
     {
         var gate = Gate();
-        int[] sampleCounts = [PacketSamples, 160, 7, 734, 1];
+
+        // Odd sizes first, then enough packets that the input runs past the gate's 140 ms delay
+        // (2,240 samples): from there on, what it hands on is its own input, held back as silence.
+        int[] sampleCounts = [PacketSamples, 160, 7, 734, 1, .. Enumerable.Repeat(PacketSamples, 8)];
 
         foreach (var samples in sampleCounts)
             Assert.Equal(new byte[samples * 2], gate.Process(Pcm(999, samples)));
@@ -162,7 +165,20 @@ public sealed class ConversationMicrophoneTests
     public void A_loud_run_shorter_than_the_attack_time_does_not_open_the_gate()
     {
         var gate = Gate();
-        byte[][] packets = [Pcm(100), Pcm(5000), Pcm(5000), Pcm(100), Pcm(5000), Pcm(5000), Pcm(100)];
+
+        // Two loud runs of 40 ms, then quiet past the gate's 140 ms delay, so what it hands on
+        // covers the loud runs; the quiet stays shorter than the hold, so a wrongly opened gate
+        // would still be open.
+        byte[][] packets =
+        [
+            Pcm(100),
+            Pcm(5000),
+            Pcm(5000),
+            Pcm(100),
+            Pcm(5000),
+            Pcm(5000),
+            .. Enumerable.Range(0, 8).Select(_ => Pcm(100)),
+        ];
 
         foreach (var packet in packets)
             Assert.Equal(new byte[packet.Length], gate.Process(packet));
