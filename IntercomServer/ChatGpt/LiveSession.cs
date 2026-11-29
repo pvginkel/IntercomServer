@@ -15,8 +15,10 @@ namespace IntercomServer.ChatGpt;
 /// delegates to calls the bridge's functions (<see cref="LiveFunctionCall"/>) and its tool search
 /// (<see cref="LiveToolSearch"/>); the bridge answers each through
 /// <see cref="SubmitFunctionOutputAsync"/> or <see cref="SubmitToolSearchOutputAsync"/>, and resumes
-/// the backend through <see cref="ContinueAsync"/>. Sends may come from any thread; they go out one
-/// at a time.
+/// the backend through <see cref="ContinueAsync"/>. Once the live phase is over the microphone is
+/// muted (<see cref="MuteInputAsync"/>) and the backend handed the close-out
+/// (<see cref="AddBackendMessageAsync"/>) before the session closes (<see cref="CloseAsync"/>), which
+/// cancels what the backend has queued. Sends may come from any thread; they go out one at a time.
 /// </summary>
 internal sealed class LiveSession : IDisposable
 {
@@ -133,6 +135,17 @@ internal sealed class LiveSession : IDisposable
             cancellationToken
         );
 
+    /// <summary>Has Live hear silence from here on, the session left running.</summary>
+    public Task MuteInputAsync(CancellationToken cancellationToken) =>
+        SendLockedAsync(MuteMessage(), cancellationToken);
+
+    /// <summary>
+    /// Adds a developer message to the backend's input, which its next response reads with what Live
+    /// hands it of the conversation; it does not resume the backend.
+    /// </summary>
+    public Task AddBackendMessageAsync(string text, CancellationToken cancellationToken) =>
+        SendLockedAsync(BackendMessage(text), cancellationToken);
+
     /// <summary>Answers the backend's function call <paramref name="callId"/> with <paramref name="output"/>.</summary>
     public Task SubmitFunctionOutputAsync(string callId, string output, CancellationToken cancellationToken) =>
         SendLockedAsync(FunctionOutputMessage(callId, output), cancellationToken);
@@ -150,6 +163,22 @@ internal sealed class LiveSession : IDisposable
         IEnumerable<BackendTool> tools,
         CancellationToken cancellationToken
     ) => SendLockedAsync(ToolSearchOutputMessage(callId, tools), cancellationToken);
+
+    /// <summary>The <c>session.input_audio.mute</c> event.</summary>
+    internal static JsonObject MuteMessage() => new() { ["type"] = "session.input_audio.mute" };
+
+    /// <summary>The <c>response.item.create</c> event that adds a developer message to the backend's input.</summary>
+    internal static JsonObject BackendMessage(string text) =>
+        new()
+        {
+            ["type"] = "response.item.create",
+            ["item"] = new JsonObject
+            {
+                ["type"] = "message",
+                ["role"] = "developer",
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = text }),
+            },
+        };
 
     /// <summary>The <c>response.item.create</c> event that answers a function call.</summary>
     internal static JsonObject FunctionOutputMessage(string callId, string output) =>
@@ -309,6 +338,9 @@ internal sealed class LiveSession : IDisposable
                 }
                 break;
 
+            case "response.created":
+                return new LiveResponseCreated();
+
             case "response.completed" or "response.failed" or "response.incomplete":
                 var response = backend.GetProperty("response");
                 return new LiveResponseDone(
@@ -390,6 +422,9 @@ internal sealed record LiveToolSearch(string CallId, string Arguments) : LiveEve
 /// where the search names it.
 /// </summary>
 internal sealed record LiveWebSearch(string? Query) : LiveEvent;
+
+/// <summary>A response of the backend started.</summary>
+internal sealed record LiveResponseCreated : LiveEvent;
 
 /// <summary>
 /// A response of the backend ended, <paramref name="Status"/> <c>completed</c>, <c>failed</c> or

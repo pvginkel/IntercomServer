@@ -11,9 +11,11 @@ namespace IntercomServer.Tests;
 /// message that asks for the greeting. An intercom's 16 kHz microphone sets a 16 kHz session, so it
 /// goes in unresampled. OpenAI's events are read as the bridge acts on them: the backend's function
 /// calls, its calls of the bridge's tool search, its web searches and the ends of its responses come
-/// wrapped in a response event. A call is answered by its id, a tool search with the tools it found,
-/// and the backend is then resumed. These pin the events' shapes as OpenAI's reference and a session
-/// gave them; a session itself needs OpenAI, which the suite does not cover.
+/// wrapped in a response event, as do the starts of its responses. A call is answered by its id, a
+/// tool search with the tools it found, and the backend is then resumed. The close-out mutes the
+/// microphone and hands the backend its prompt as a developer message. These pin the events' shapes
+/// as OpenAI's reference and a session gave them; a session itself needs OpenAI, which the suite
+/// does not cover.
 /// </summary>
 public sealed class LiveSessionTests
 {
@@ -137,6 +139,12 @@ public sealed class LiveSessionTests
             )
         );
         Assert.Equal(
+            new LiveResponseCreated(),
+            Parse(
+                """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.created","response":{"id":"resp_1","status":"in_progress","model":"gpt-6-luna","previous_response_id":"resp_0","output":[]}}}"""
+            )
+        );
+        Assert.Equal(
             new LiveResponseDone("completed", null),
             Parse(
                 """{"type":"response.event","delegation_id":"item_1","event":{"type":"response.completed","response":{"id":"resp_1","status":"completed","error":null,"output":[]}}}"""
@@ -216,6 +224,25 @@ public sealed class LiveSessionTests
             LiveSession.ToolSearchOutputMessage("call_2", [new FunctionTool("lights_turn_on_light", "Turn on the light.")])
         );
         AssertJson("""{ "type": "response.create" }""", LiveSession.ContinueMessage());
+    }
+
+    [Fact]
+    public void The_close_out_mutes_the_microphone_and_hands_the_backend_its_prompt_as_a_developer_message()
+    {
+        AssertJson("""{ "type": "session.input_audio.mute" }""", LiveSession.MuteMessage());
+        AssertJson(
+            """
+            {
+              "type": "response.item.create",
+              "item": {
+                "type": "message",
+                "role": "developer",
+                "content": [{ "type": "input_text", "text": "Het gesprek is beëindigd." }]
+              }
+            }
+            """,
+            LiveSession.BackendMessage("Het gesprek is beëindigd.")
+        );
     }
 
     private static void AssertJson(string expected, JsonObject actual) =>

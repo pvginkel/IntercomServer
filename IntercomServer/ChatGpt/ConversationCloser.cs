@@ -6,15 +6,17 @@ namespace IntercomServer.ChatGpt;
 /// <summary>
 /// Takes ownership of conversations whose live phase has ended and winds them down off to the
 /// side, keeping <see cref="ConversationManager"/> focused on the active conversations. For each
-/// handed-over conversation it runs the final audio-free close-out turn (see
-/// <see cref="Conversation.CloseOutAsync"/>) and then disposes it. By the time a conversation
-/// arrives here its device has already been freed, so this all happens in the background.
+/// handed-over conversation it runs the close-out, the backend's last turn in the conversation's
+/// session (see <see cref="Conversation.CloseOutAsync"/>), and then disposes it. By the time a
+/// conversation arrives here its device has already been freed, so this all happens in the
+/// background.
 /// </summary>
 internal sealed class ConversationCloser(ChatGptConfiguration configuration)
 {
-    // Cap the close-out turn so a stuck model can't keep a session open forever. Configurable
-    // (CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS) because close-out may now do real work — loading an MCP
-    // server and making tool calls (e.g. sending an email) takes several model turns and round-trips.
+    // Caps the close-out, so a stuck backend can't keep a session and its MCP lease open forever.
+    // Configurable (CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS) because the close-out may do real work:
+    // loading an MCP server's tools and calling them (e.g. sending an email) takes several of the
+    // backend's responses.
     private readonly TimeSpan _closeOutTimeout = TimeSpan.FromSeconds(
         configuration.CloseOutTimeoutSeconds
     );

@@ -26,10 +26,17 @@ namespace IntercomServer.ChatGpt;
 /// and as function tools that the bridge executes, <c>end_conversation</c>, the memory tools and
 /// the MCP servers' tools, which the backend loads on demand through a tool search the bridge
 /// answers. The MCP servers stay the bridge's alone.
+///
+/// Once the live phase is over the device is freed at once, and the conversation is closed out in
+/// its session (<see cref="CloseOutAsync"/>): with the microphone muted, the backend runs the
+/// close-out prompt with the same tools and the MCP lease still held, then the session closes.
 /// </summary>
 internal sealed class Conversation
 {
     private const string EndConversationTool = "end_conversation";
+
+    // What end_conversation is answered during the close-out, which keeps it among the tools.
+    private const string CallAlreadyEnded = "Error: the call has already ended.";
 
     private static readonly FunctionTool EndConversation = new(
         EndConversationTool,
@@ -81,9 +88,15 @@ internal sealed class Conversation
     // loop. The turn is continued once they are all sent and the response has ended.
     private readonly List<Task> _calls = new();
 
-    // Set when the backend calls end_conversation: the conversation ends once that response has
-    // ended and its calls are answered, and the turn is not continued.
+    // Set when the backend calls end_conversation in the live phase: the conversation ends once
+    // that response has ended and its calls are answered, and the turn is not continued.
     private volatile bool _endRequested;
+
+    // What goes on in the session, which the close-out waits to settle.
+    private readonly SessionActivity _activity = new();
+
+    // The pump that sends the microphone, once the session is up.
+    private Task? _microphonePump;
 
     // Completed once the receive loop has stopped: the session is gone.
     private readonly TaskCompletionSource _sessionEnded =
@@ -188,7 +201,7 @@ internal sealed class Conversation
 
         CreateDebugWriters();
         _ = ReceiveLoop(session, token);
-        _ = RunMicrophonePump(session, token);
+        _microphonePump = RunMicrophonePump(session, token);
         _ = RunAudioPump(token);
         return true;
     }
@@ -225,9 +238,13 @@ internal sealed class Conversation
     }
 
     /// <summary>
-    /// Ends the session once the live phase is over: asks OpenAI to close it and returns once it
-    /// has, or the token is cancelled. A no-op when there is no session or it has already ended.
-    /// Called by <see cref="ConversationCloser"/> after the device is freed.
+    /// Closes out the conversation once its live phase is over, then closes its session. The
+    /// microphone is muted, and once the session has settled (<see cref="SettleAsync"/>) the backend
+    /// is handed the close-out prompt, which it runs with the conversation as Live hands it on, the
+    /// same tools and the MCP lease still held. Nothing reaches the device, which is freed. Returns
+    /// once the session has closed or ended, or the token is cancelled. A no-op when there is no
+    /// session or it has already ended. Called by <see cref="ConversationCloser"/> after the device
+    /// is freed.
     /// </summary>
     public async Task CloseOutAsync(CancellationToken cancellationToken)
     {
@@ -235,8 +252,39 @@ internal sealed class Conversation
         if (session == null || _sessionEnded.Task.IsCompleted)
             return;
 
+        // The microphone's last packet goes out before Live is told to hear silence.
+        if (_microphonePump is { } pump)
+            await pump.WaitAsync(cancellationToken);
+        await session.MuteInputAsync(cancellationToken);
+
+        await SettleAsync(cancellationToken);
+        if (_sessionEnded.Task.IsCompleted)
+            return;
+
+        Logger.Information("Handing the backend the close-out of the conversation with {Device}.", Device.DeviceId);
+        _activity.Requested();
+        await session.AddBackendMessageAsync(_configuration.CloseOutPrompt, cancellationToken);
+        await session.ContinueAsync(cancellationToken);
+
+        await SettleAsync(cancellationToken);
+        if (_sessionEnded.Task.IsCompleted)
+            return;
+
         await session.CloseAsync(cancellationToken);
         await _sessionEnded.Task.WaitAsync(cancellationToken);
+    }
+
+    // Returns once a whole pause has gone by with no fragment of the user's transcript and no
+    // response of the backend starting or ending, and the backend has no work in hand
+    // (SessionActivity), or once the session has ended.
+    private async Task SettleAsync(CancellationToken cancellationToken)
+    {
+        long mark;
+        do
+        {
+            mark = _activity.Mark;
+            await Task.Delay(HeardTurns.Pause, cancellationToken);
+        } while (!_sessionEnded.Task.IsCompleted && !_activity.SettledSince(mark));
     }
 
     private void DisposeResources()
@@ -337,6 +385,7 @@ internal sealed class Conversation
                         break;
 
                     case LiveInputTranscript transcript:
+                        _activity.Heard();
                         _heard.Add(transcript.Delta);
                         break;
 
@@ -354,6 +403,10 @@ internal sealed class Conversation
                             Device.DeviceId,
                             search.Query
                         );
+                        break;
+
+                    case LiveResponseCreated:
+                        _activity.Created();
                         break;
 
                     case LiveResponseDone done:
@@ -397,7 +450,11 @@ internal sealed class Conversation
     private async Task AnswerCallAsync(LiveSession session, LiveFunctionCall call, CancellationToken token)
     {
         string output;
-        if (call.Name == EndConversationTool)
+        if (call.Name == EndConversationTool && Volatile.Read(ref _closingRaised) != 0)
+        {
+            output = CallAlreadyEnded;
+        }
+        else if (call.Name == EndConversationTool)
         {
             Logger.Information("Model requested to end the conversation with {Device}.", Device.DeviceId);
             _endRequested = true;
@@ -470,6 +527,7 @@ internal sealed class Conversation
                 done.Error
             );
 
+        _activity.Completed(withCalls: _calls.Count > 0);
         if (_calls.Count == 0)
             return;
 
@@ -486,6 +544,8 @@ internal sealed class Conversation
 
             if (_endRequested)
             {
+                _endRequested = false;
+                _activity.Answered(continued: false);
                 End();
                 return;
             }
@@ -495,6 +555,7 @@ internal sealed class Conversation
                 Device.DeviceId,
                 calls.Length
             );
+            _activity.Answered(continued: true);
             await session.ContinueAsync(token);
         }
         catch (Exception) when (token.IsCancellationRequested)

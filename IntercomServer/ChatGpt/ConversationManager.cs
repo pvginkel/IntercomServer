@@ -129,10 +129,11 @@ internal sealed class ConversationManager(
 
     public bool IsChatting(Device device) => _conversations.ContainsKey(device.DeviceId);
 
-    // Raised once a conversation's live phase ends (hang-up, model goodbye, error or disconnect).
+    // Raised once a conversation's live phase ends (hang-up, end_conversation, error or disconnect).
     // The device is freed immediately via SessionEnded; the conversation itself is handed to the
-    // closer, which gives the model a final close-out turn and then disposes it. The conversation
-    // keeps its MCP lease until that disposal, so MCP tools stay callable during close-out.
+    // closer, which has the backend run the close-out in the conversation's session and then
+    // disposes it. The conversation keeps its MCP lease until that disposal, so MCP tools stay
+    // callable during the close-out.
     private void OnConversationClosing(Conversation conversation)
     {
         _conversations.TryRemove(conversation.Device.DeviceId, out _);

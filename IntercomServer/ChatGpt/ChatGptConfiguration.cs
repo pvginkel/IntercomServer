@@ -48,8 +48,9 @@ internal class ChatGptConfiguration
         + "When the user says goodbye or clearly wants to stop, call the end_conversation tool to hang up.";
 
     /// <summary>
-    /// Free-form instruction handed to the model on the final, audio-free turn when a conversation
-    /// ends (the "close-out" turn). It can say anything: persist memory, finish a deferred request
+    /// Free-form instruction handed to the backend model, as a developer message, on its last turn
+    /// after a conversation's live phase ends (the "close-out"), with the microphone muted and
+    /// nothing played to the device. It can say anything: persist memory, finish a deferred request
     /// such as sending an email, etc. There is deliberately no built-in default — it is
     /// <b>required</b> when the feature is enabled (see <see cref="Validate"/>) and supplied via
     /// <c>CHATGPT_CLOSE_OUT_PROMPT_FILE</c>.
@@ -57,10 +58,10 @@ internal class ChatGptConfiguration
     public string CloseOutPrompt { get; init; } = "";
 
     /// <summary>
-    /// Hard cap, in seconds, on the background close-out turn, after which it is abandoned so a
-    /// stuck model can't keep a session (and its MCP lease) open forever. Generous by default
-    /// because close-out may make real tool calls — loading an MCP server and, say, sending an
-    /// email takes several model turns and round-trips. Must be greater than zero.
+    /// Hard cap, in seconds, on the background close-out, after which it is abandoned so a stuck
+    /// backend can't keep a session (and its MCP lease) open forever. Generous by default because
+    /// the close-out may make real tool calls — loading an MCP server's tools and, say, sending an
+    /// email takes several of the backend's responses. Must be greater than zero.
     /// </summary>
     public int CloseOutTimeoutSeconds { get; init; } = 30;
 
@@ -116,7 +117,7 @@ internal class ChatGptConfiguration
     /// <summary>
     /// Validates the configuration at startup, throwing on a fatal misconfiguration so the app
     /// fails fast rather than misbehaving at runtime. When the feature is enabled a close-out
-    /// prompt is mandatory: the model is given a final close-out turn at hang-up (which may finish
+    /// prompt is mandatory: the backend is given a last close-out turn at hang-up (which may finish
     /// deferred work such as sending an email), and silently skipping it would be surprising.
     /// </summary>
     public void Validate()
