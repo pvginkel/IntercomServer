@@ -30,7 +30,7 @@ Features to preserve (all of them):
 
 - No deployment/hosting story. Dev environment only.
 - No multi-user concerns, auth, or persistence beyond what the desktop app had.
-- The ChatGPT / Realtime / MCP conversation logic stays in `IntercomServer` and is
+- The ChatGPT / MCP conversation logic stays in `IntercomServer` and is
   **out of scope** — IntercomTest never contained it (it only triggers it via a
   device `long_click`).
 
@@ -372,7 +372,7 @@ depend on the live audio bridge).
 
 ## 15. Out of scope
 
-The ChatGPT / OpenAI Realtime / MCP conversation stack lives entirely in
+The ChatGPT / OpenAI Live / MCP conversation stack lives entirely in
 `IntercomServer` and is unaffected. IntercomTest only ever *triggered* it via a device
 `long_click`; the web app does the same. No conversation logic moves into the web app.
 

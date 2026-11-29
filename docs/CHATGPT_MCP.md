@@ -1,8 +1,7 @@
 # ChatGPT voice assistant & MCP tools
 
-This intercom can hold a spoken conversation with ChatGPT using the
-[OpenAI Realtime API](https://developers.openai.com/api/docs/guides/voice-agents),
-and you can give that assistant extra abilities by plugging in **MCP servers**.
+This intercom can hold a spoken conversation with ChatGPT on OpenAI's **Live API**, and you can
+give that assistant extra abilities by plugging in **MCP servers**.
 
 ## How a user starts a conversation
 
@@ -10,50 +9,38 @@ and you can give that assistant extra abilities by plugging in **MCP servers**.
   not being dialed) → the device starts a ChatGPT voice conversation. Only a device
   with a microphone can: one that advertises an `audio_formats.in` (see
   [`devices.md`](devices.md)). The button of a device without one does nothing.
-- **Short‑press** that same device's button, or simply say *"goodbye"*, ends it.
+- **Short‑press** that same device's button to end it, or say *"goodbye"*: the assistant then
+  hangs up through its `end_conversation` tool (see *Tools* below).
 - Conversations are **per device and concurrent**: several devices can talk to ChatGPT
   at the same time, and other devices can still call each other. The only restriction is
   that a device which is in a conversation is **not rung** by incoming calls until it
   hangs up (the doorbell still sounds on it).
 
-Under the hood the server tells the device to stream its microphone (over UDP) to
-an audio endpoint the server exposes, bridges that audio to OpenAI, and streams the
-model's spoken reply back to the device over the same path used for ring tones.
-Audio is resampled between OpenAI's 24 kHz and the formats the device advertises: its
-microphone's `audio_formats.in` and its `audio_formats.out`. Both must be mono 16-bit PCM
-at 8 to 192 kHz; for a device that advertises anything else, the server logs it and starts
-no conversation.
-
 ## Enabling the feature
 
 The feature is **off** until an OpenAI API key is present. Configuration is read
-from environment variables (same style as the existing `MQTT_*` settings):
+from environment variables (same style as the existing `MQTT_*` settings). A missing close-out
+prompt, a close-out timeout of zero or below, or a negative attack, hold or pre-roll of the mic
+gate stops the server at its start, naming the setting.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `OPENAI_API_KEY` | **yes** | — | OpenAI API key. When empty the whole feature is disabled. |
-| `CHATGPT_MODEL` | no | `gpt-realtime-2` | Realtime model name (e.g. `gpt-realtime`, `gpt-realtime-2`). |
-| `CHATGPT_VOICE` | no | `marin` | Voice: `alloy`, `ash`, `ballad`, `cedar`, `coral`, `echo`, `marin`, `sage`, `shimmer`, `verse`. |
-| `CHATGPT_WEB_SEARCH_MODEL` | no | `gpt-5.5` | Model used by the built-in `web_search` tool (see below). |
-| `CHATGPT_INSTRUCTIONS_FILE` | no | — | Path to a file containing the system prompt; read at startup. When unset, a built‑in persona is used. May contain the `{NOW}`, `{MEMORIES}` and `{DEVICE_NAME}` placeholders (see below). |
-| `CHATGPT_CLOSE_OUT_PROMPT_FILE` | **yes** (when enabled) | — | Path to a file containing the free‑form instruction for the end‑of‑conversation **close‑out** turn (see *Close‑out turn* below); read at startup. **Required** whenever `OPENAI_API_KEY` is set — there is no built‑in default, and the app refuses to start without it. |
-| `CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS` | no | `30` | Hard cap on the background close‑out turn (see *Close‑out turn* below). Generous by default because close‑out may make MCP tool calls (e.g. sending an email). Must be greater than zero. |
+| `CHATGPT_MODEL` | no | `gpt-live-1.1` | The Live model the voice runs on (see *The voice and the backend*). |
+| `CHATGPT_BACKEND_MODEL` | no | `gpt-6-luna` | The model the voice delegates to, which runs the tools. |
+| `CHATGPT_VOICE` | no | `marin` | The voice the model speaks with, one the Live API offers; fixed for the session. |
+| `CHATGPT_INSTRUCTIONS_FILE` | no | — | Path to the voice's prompt; read at startup. When unset, or the file cannot be read (logged as a warning), a built‑in one is used. May contain the `{NOW}`, `{MEMORIES}` and `{DEVICE_NAME}` placeholders (see *The two prompts*). |
+| `CHATGPT_BACKEND_INSTRUCTIONS_FILE` | no | — | Path to the backend's prompt; read at startup, as the voice's is, with a built‑in one in its place and the same placeholders. |
+| `CHATGPT_CLOSE_OUT_PROMPT_FILE` | **yes** (when enabled) | — | Path to a file containing the free‑form instruction for the backend's last turn, the **close‑out** (see *The close-out* below); read at startup. **Required** whenever `OPENAI_API_KEY` is set — there is no built‑in default, and the app refuses to start without it. |
+| `CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS` | no | `30` | Hard cap on the background close‑out (see *The close-out* below). Generous by default because close‑out may make MCP tool calls (e.g. sending an email). Must be greater than zero. |
 | `CHATGPT_LOCALE` | no | host culture | Culture used to format substituted values such as `{NOW}` (e.g. `nl-NL`). |
+| `CHATGPT_MIC_GATE_THRESHOLD` | no | `500` | The mic gate's threshold (see *The mic gate*): the microphone's RMS level, on the scale of 16-bit samples, that counts as loud. `500` is about −36 dBFS. `0` or below turns the gate off. |
+| `CHATGPT_MIC_GATE_ATTACK_MS` | no | `60` | How long, in milliseconds, the microphone must stay at or above the threshold before the gate opens. Must not be negative. |
+| `CHATGPT_MIC_GATE_HOLD_MS` | no | `500` | How long, in milliseconds, the microphone must stay below the threshold before the gate closes. Must not be negative. |
+| `CHATGPT_MIC_GATE_PREROLL_MS` | no | `80` | How much audio, in milliseconds, from before the detected onset an opening passes. Must not be negative. |
 | `MCP_CONFIG_FILE` | no | `mcpservers.json` | Path to the MCP server list (see below). |
 | `DATA_DIR` | no | `data` | Root folder for the server's persistent data, the ambient tracks and the app's releases among it ([`web-host.md`](web-host.md)). The model's memories live in a `memories/` sub-folder (see *Memory* below). |
-| `CHATGPT_DEBUG_AUDIO_DIR` | no | — | Debugging only: when set, the audio received from OpenAI is also written to WAV files in this directory (the raw 24 kHz stream and the stream sent to the device, at its rate). |
-
-The system prompt may include the placeholder **`{NOW}`**, which is replaced at the start of
-each conversation with the current date and time on the server's local clock, the time zone
-`TZ` names, as a natural, culture-specific long date + time
-(with `CHATGPT_LOCALE=nl-NL`, a Dutch-formatted date like *"… 7 juni 2026 15:45"*).
-It is substituted per conversation, so the time is always current rather than frozen at startup.
-
-The prompt may also include **`{MEMORIES}`**, replaced (per conversation) with a Markdown
-list of the stored memories — see *Memory* below. With no memories yet it becomes empty.
-
-It may also include **`{DEVICE_NAME}`**, replaced (per conversation) with the device's
-configured name. When the device reports no name, it falls back to the device id.
+| `CHATGPT_DEBUG_AUDIO_DIR` | no | — | Debugging only: when set, each conversation whose session starts writes four WAV files into this directory, named by the time it started, the device and the capture: the microphone as the device sent it, at its rate (`_mic_`); what the model was handed, silence included, at the session's rate (`_model_input_`); the audio received from OpenAI, at the session's rate (`_received_`); and what the device was sent, at its rate (`_sent_`). |
 
 The server's UDP audio endpoint is a general (non‑ChatGPT) setting:
 
@@ -62,13 +49,124 @@ The server's UDP audio endpoint is a general (non‑ChatGPT) setting:
 | `AUDIO_PORT` | no | `5004` | UDP port the server listens on for inbound device audio. |
 | `AUDIO_HOST` | no | auto‑detected LAN IPv4 | The address devices stream their audio to. **Must be reachable by the devices.** Behind NAT or a Kubernetes LoadBalancer set this to the external/LB IP — auto‑detection returns this host's own NIC address, which inside a Kubernetes pod is the (unreachable) pod IP. |
 
+## How a conversation runs
+
+Under the hood the server opens the conversation, tells the device to stream its microphone (over
+UDP) to an audio endpoint the server exposes, and starts a session of OpenAI's Live API over a
+WebSocket (`wss://api.openai.com/v1/live/sessions`), authenticated with `OPENAI_API_KEY`. The
+model's spoken reply streams back to the device over the same path used for ring tones.
+
+A session runs at one PCM rate in both directions: 16 kHz for a microphone at or below 16 kHz,
+24 kHz for any other. The microphone is resampled to that rate where it differs, so an intercom's
+16 kHz microphone goes in as it is, and the model's audio is resampled to the device's
+`audio_formats.out` where that differs. Both of the device's formats must be mono 16-bit PCM at 8
+to 192 kHz; for a device that advertises anything else, the server logs it and starts no
+conversation.
+
+The session starts with what Live fixes for its whole life: the Live model, the voice's prompt,
+the audio rate, the voice, and the backend it delegates to, with the backend's model, prompt and
+tools. It also starts with a developer message that asks the model to greet the user; Live does
+not guarantee that it speaks first.
+
+### The microphone
+
+The conversation keeps the device's microphone from the moment it is opened, before the device is
+told to record, so what the user says while the session starts is not lost: once the session is
+up, the server sends what it kept, then each packet as it comes, one at a time in the order the
+packets arrived. Each datagram is the device's 4-byte big-endian packet index, then its PCM. A
+packet whose index is behind one already taken came out of order and is left out of the model's
+input, and the indices a packet skips are counted as lost. A datagram from anywhere but the
+device's endpoint, or without whole 16-bit samples, is not taken.
+
+Once the microphone stops going to the model, the server logs one line on it: its packets, how
+many were lost and how many out of order, and their RMS level at the 10th percentile, the median,
+the 90th percentile and the loudest. The line holds no audio.
+
+### The mic gate
+
+The device's microphone hears its own speaker, so a noise gate keeps the model's echo of its own
+voice out of its input. The model is handed the microphone while it is loud and silence while it is
+not, so its input runs on without a break. The gate opens once the microphone's RMS level has
+stayed at or above `CHATGPT_MIC_GATE_THRESHOLD` for `CHATGPT_MIC_GATE_ATTACK_MS`, so a brief echo
+transient does not open it, and closes once the level has stayed below it for
+`CHATGPT_MIC_GATE_HOLD_MS`. While the gate is on, the model's input runs the attack plus
+`CHATGPT_MIC_GATE_PREROLL_MS` behind the microphone, 140 ms by default, and an opening passes that
+delayed audio too: the onset of speech and the run-up before it reach the model in their place in
+the stream. The log says when the gate starts and stops accepting audio. A threshold of `0` or
+below turns the gate off: the model is handed the microphone as it comes, with no delay.
+
+`scripts/mic_gate_sim.py` runs the gate over a `_mic_` capture (`CHATGPT_DEBUG_AUDIO_DIR`), to try
+other settings without the server.
+
+### What the model heard
+
+Live transcribes the user's speech, and the server logs each of the user's turns at Information
+level, as `ChatGPT heard the user at <device> say: <transcript>`. A turn ends once 2.5 s pass with
+no new fragment of transcript, or when the conversation is torn down.
+
+### The reply
+
+The model's audio arrives in real time, the silence between replies included, and is played to the
+device with 150 ms buffered ahead, to ride out the jitter of OpenAI's delivery. When the user talks
+over a reply, Live stops its own speech, and the reply stops at the device that much later. The
+moment the live phase ends, what is buffered is dropped and the device is sent nothing more. The
+device's ambient sound pauses for the whole conversation ([`ambient-sound.md`](ambient-sound.md)).
+
+## The voice and the backend
+
+A conversation runs on two models. The **voice**, the Live model `CHATGPT_MODEL`, listens and
+speaks, and is given no tools. It delegates to a **backend**, `CHATGPT_BACKEND_MODEL`, through Live's
+Responses delegation: the backend works out what the voice hands it, with the tools (see *Tools*
+below).
+
+### The two prompts
+
+Each model reads a prompt of its own: the voice `CHATGPT_INSTRUCTIONS_FILE`, the backend
+`CHATGPT_BACKEND_INSTRUCTIONS_FILE`. Since only the backend has tools, `end_conversation` among
+them, the voice's prompt is where it is told what to hand on: remembering things, searching the
+web, the home's integrations and hanging up. The built‑in voice prompt does so.
+
+Both prompts may include the placeholder **`{NOW}`**, which is replaced at the start of each
+conversation with the current date and time on the server's local clock, the time zone `TZ`
+names, as a natural, culture-specific long date + time (with `CHATGPT_LOCALE=nl-NL`, a
+Dutch-formatted date like *"… 7 juni 2026 15:45"*). It is substituted per conversation, so the
+time is always current rather than frozen at startup.
+
+They may also include **`{MEMORIES}`**, replaced (per conversation) with a Markdown list of the
+stored memories — see *Memory* below. With no memories yet it becomes empty.
+
+And **`{DEVICE_NAME}`**, replaced (per conversation) with the device's configured name. When the
+device reports no name, it falls back to the device id.
+
+The close-out prompt is handed to the backend as it is written, with no placeholder filled in.
+
+## Tools
+
+The backend starts every conversation with:
+
+- **`web_search`**, OpenAI's hosted web search, which the backend runs itself. The server logs
+  each search: `The backend searched the web for <device>: <query>`.
+- **`end_conversation`**, which hangs up: the conversation ends once the backend's response that
+  called it has ended and its calls are answered.
+- The four **memory tools** (see *Memory* below).
+- The **tool search** over the MCP servers (see *On‑demand tool loading* below), when one of them
+  has tools.
+
+The web search aside, the server runs every tool the backend calls: OpenAI sends the call over
+the conversation's session, and the server answers it there. Once a backend response has ended and
+its calls are all answered, the server has the backend continue its turn, unless one of them was
+`end_conversation`. A tool that fails
+is answered `The tool failed.`; its error goes to the server's log and never to OpenAI, since it
+can name an MCP server's address.
+
 ## Plugging in an MCP server
 
 > **The app is the MCP client.** It connects to *your* MCP servers privately over
-> HTTP and re‑exposes their tools to ChatGPT as ordinary function calls. Your MCP
-> servers are **never** handed to OpenAI and are **never** exposed to the public
-> internet — when the model wants a tool, OpenAI asks *this server*, and this
-> server calls your MCP server locally and returns the result.
+> HTTP and hands their tools to the backend model as function tools: a tool's name, description
+> and the schema of its arguments, never a server's address or token. Your MCP servers are
+> **never** handed to OpenAI and are **never** exposed to the public internet — when the
+> backend calls a tool, OpenAI asks *this server*, and this server calls your MCP server
+> locally and returns the result.
 
 Adding an MCP server is a **config change only — no code**:
 
@@ -96,7 +194,7 @@ Adding an MCP server is a **config change only — no code**:
    | --- | --- | --- |
    | `name` | yes | A short label, unique per server. Used to namespace its tools **and** as the join key to its auth token (see below). |
    | `url` | yes | The MCP server's HTTP endpoint (Streamable HTTP or SSE — auto‑detected). |
-   | `description` | no | What the server is for. Shown to the model on the server's `use_<name>` loader (alongside the server's tool names) so it knows when to load it (see *On‑demand tool loading* below). **Strongly recommended for large servers** — with it absent the model has only the `name` and the bare tool names to go on. |
+   | `description` | no | What the server is for. Shown to the backend in the tool search (alongside the server's tool names) so it knows when to load the server (see *On‑demand tool loading* below). **Strongly recommended for large servers** — with it absent the backend has only the `name` and the bare tool names to go on. |
 
    **Authentication is supplied from the environment, not this file.** For each server,
    the app looks up an environment variable named `MCP_TOKEN_<NAME>`, where `<NAME>` is the
@@ -111,34 +209,33 @@ Adding an MCP server is a **config change only — no code**:
 
    ```
    Registered MCP tool home_toggle_light (home -> toggle_light)
-   Registered 134 MCP tool(s) across 5 server(s); exposed as 5 on-demand loader(s).
+   Registered 134 MCP tool(s) across 5 server(s); 5 of them found through the tool search.
    ```
 
-3. That's it. The model can now call those tools during a conversation. Each tool
-   is exposed to the model as `{name}_{tool}` (sanitised to letters/digits/`_`/`-`,
+3. That's it. The backend can now call those tools during a conversation. Each tool
+   is exposed to it as `{name}_{tool}` (sanitised to letters/digits/`_`/`-`,
    truncated to 64 characters) so two servers can expose tools with the same name
    without colliding.
 
 ### On‑demand tool loading
 
-Tool **definitions** (name, description, JSON schema) cost context tokens on every turn, and a
-realtime voice session re‑pays that cost continually. With hundreds of tools across several
-servers that baseline becomes large, so MCP tools are **not** handed to the model up front.
+Tool **definitions** (name, description, JSON schema) cost context tokens on every turn. With
+hundreds of tools across several servers that baseline becomes large, so MCP tools are **not**
+handed to the backend up front.
 
-Instead, each server is exposed as a single **`use_<name>`** loader tool (so `home` →
-`use_home`). The loader's description carries the server's `description` **and the names of all the
-tools it exposes** (names only — not their schemas, which is the cost on‑demand loading exists to
-defer), so the model can route on the concrete capabilities. When it decides it needs that server
-it calls the loader. The server then adds *that one server's* actual tools to the live session
-(via a realtime `session.update`), and the model calls them on its next turn. Only the always‑on
-tools (`end_conversation`, `web_search`, the memory tools) and the per‑server loaders are present
-at the start of a conversation; a server's real tools enter the session only once it is loaded,
-and stay loaded for the rest of that conversation.
+Instead, the backend starts with one **tool search** that the server answers itself (Live's
+`tool_search`, with `execution: "client"`). Its description lists every server that has tools, as
+`- <name>: <description>. Its tools: <tool names>.` (names only — not their schemas, which is the
+cost on‑demand loading exists to defer), so the backend can route on the concrete capabilities.
+When it needs a server, it calls the tool search with that server's name. The server answers with
+*that server's* actual tools, which the backend calls as its turn continues and can call from then
+on, for the rest of the conversation. A search that names no known server is answered with no
+tools and logged as a warning. When no server has tools, there is no tool search.
 
 The trade‑off is **one extra round‑trip** the first time each server is used — noticeable as a
 short pause in a spoken conversation — in exchange for a much smaller, cheaper baseline. A
 per‑server **`description`** still matters: together with the listed tool names it is what the
-model sees when choosing what to load.
+backend sees when choosing what to load.
 
 ### Notes & limitations
 
@@ -151,19 +248,13 @@ model sees when choosing what to load.
 - **Secrets:** `mcpservers.json` holds no credentials — tokens come from the
   `MCP_TOKEN_<NAME>` environment variables instead. The file is still git‑ignored as
   deployment‑specific config; commit `mcpservers.example.json` instead.
-- A built‑in `end_conversation` tool is always available to the model so it can
-  hang up when you say goodbye.
-- A built‑in `web_search` tool is always available: when the model calls it, the server
-  runs a separate OpenAI Responses API request (`CHATGPT_WEB_SEARCH_MODEL`, default
-  `gpt-5.5`) with the hosted web‑search tool, low reasoning effort and a concise reasoning
-  summary, and feeds the answer back into the conversation.
 
 ## Memory
 
 The model can remember things across conversations. Memories are stored in a `memories/`
 sub-folder of `DATA_DIR` (default `data/memories`) — a flat list of Markdown files, no
 subfolders, each named by its **slug**, which must end in `.md`. The **first line** of the
-file is its title, used as the summary. Four function tools are exposed to the model:
+file is its title, used as the summary. Four function tools are exposed to the backend:
 
 | Tool | Arguments | Behaviour |
 | --- | --- | --- |
@@ -172,7 +263,7 @@ file is its title, used as the summary. Four function tools are exposed to the m
 | `put_memory` | `slug`, `content` | Creates or overwrites the memory. Validated: the slug must end in `.md` and be a plain file name (no paths), and the first line of `content` must be a non‑empty title. |
 | `delete_memory` | `slug` | Deletes that memory. |
 
-The system prompt placeholder **`{MEMORIES}`** is replaced at the start of each conversation
+The prompt placeholder **`{MEMORIES}`** is replaced at the start of each conversation
 with the current `list_memories` output, e.g.:
 
 ```
@@ -183,29 +274,38 @@ with the current `list_memories` output, e.g.:
 So the model sees what it has remembered, and can `get_memory` by slug to read the details.
 The folder is plain `.md` files, so you can read and edit them yourself.
 
-### Close-out turn
+## The close-out
 
-When a conversation ends, the model is given one final turn. As soon as the conversation
-closes — the user hangs up, or the model says goodbye — the device is freed immediately and, in
-the background, the model is handed a final **text-only** turn driven by the *close-out prompt*.
-The prompt is free-form and the turn keeps the **same tools the live session had** (memory, web
-search and any MCP servers already loaded via their `use_<server>` loaders), so the close-out turn
-can actually *finish work* the user asked for on their way out:
+When a conversation's live phase ends — the user hangs up, or the backend calls
+`end_conversation` — the device is freed at once and, in the background, the conversation is
+closed out in its Live session: the backend is handed one last turn, driven by the *close-out
+prompt*. The prompt is free-form and the turn keeps the backend's tools (memory, web search, the
+tool search and any MCP server's tools already loaded), so the close-out can actually *finish
+work* the user asked for on their way out:
 
 > *"Send an email to Alice saying I'll be ten minutes late — thanks, bye."* → the user hangs up →
-> in the background the model loads the Google server (if it hadn't already), drafts the mail and
-> sends it, then persists anything worth remembering — all without holding the line open.
+> in the background the backend loads the Google server's tools (if it hadn't already), drafts the
+> mail and sends it, then persists anything worth remembering — all without holding the line open.
+
+The close-out goes in this order. The last of the microphone is sent and the input muted, so Live
+hears silence from then on. Once the session has settled, the backend is handed the close-out
+prompt as a developer message and starts its turn. Once the session has settled again, the server
+closes it. Settled means a whole 2.5 s with no fragment of the user's transcript and no backend
+response starting or ending, and nothing in hand: no response running, no call unanswered and no
+turn waiting to start. Live transcribes the user's last words after the hang-up, and the voice can
+hand them to the backend itself, so the first wait lets the backend read the conversation to its
+end, and the second lets the work under way finish, since closing the session cancels what the
+backend has queued. Nothing reaches the freed device. `end_conversation` stays among the tools,
+answered `Error: the call has already ended.`
 
 This is possible because each conversation holds an **MCP lease** that keeps its server
-connections open until the conversation is fully disposed, i.e. *after* the close-out turn — not
-at hang-up. The close-out turn **reuses the existing session tools** rather than sending its own
-list, so it adds no tool-schema tokens and is purely text-only (no audio is generated for the
-freed device). `end_conversation` stays available but simply reports that the call has already
-ended. (A conversation that drops because of a network error skips close-out, since there is no
-session left to ask.)
+connections open until the conversation is fully disposed, i.e. *after* the close-out — not at
+hang-up. A conversation whose session has already ended, such as one dropped by a network error,
+skips the close-out.
 
-The turn is capped so a stuck model can't keep a session open forever — 30 seconds by default,
-configurable with `CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS`.
+The close-out is capped so a stuck backend can't keep a session open forever — 30 seconds by
+default, configurable with `CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS`. A close-out that runs past it is
+abandoned with a warning in the log, and the conversation disposed.
 
 The close-out prompt is **required** when the feature is enabled — there is no built-in default,
 and the app refuses to start without `CHATGPT_CLOSE_OUT_PROMPT_FILE`. A typical prompt asks the

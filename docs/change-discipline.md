@@ -96,8 +96,10 @@ the playback core, device discovery, packets, pacing, loop and cancel, the doorb
 call state machine comes after a test that pins today's behaviour of what it touches.
 
 **Real systems, no fakes**: an MQTTnet broker started in the test process, a localhost UDP
-listener, a temporary data directory, the real FFmpeg, and tokens signed by a key the tests make.
-The ChatGPT bridge's conversation with OpenAI is the one part not covered.
+listener, a temporary data directory, the real FFmpeg, tokens signed by a key the tests make, and
+an MCP server on localhost (`IntercomServer.Tests/Harness/TestMcpServer.cs`). The ChatGPT bridge's
+conversation with OpenAI is the one part not covered: the suite pins the events the bridge sends
+and reads, never a session.
 
 **The suite** is `IntercomServer.Tests`, on xUnit v3. `kc project test` runs it in the `dotnet`
 sidecar, with the FFmpeg `kc project setup` installs there, and the Jenkins `Test` stage installs
