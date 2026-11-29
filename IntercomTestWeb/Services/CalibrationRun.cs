@@ -196,9 +196,10 @@ internal sealed partial class CalibrationRun
             var status = Final(cancelled, error, problems);
 
             Logger.Information(
-                "Calibrate on {Device} ended {State}: {Error}",
+                "Calibrate on {Device} ended {State}, proposing {Proposal}: {Error}",
                 DeviceId,
                 status.State,
+                Proposal(_result),
                 status.Error ?? status.Step
             );
 
@@ -286,11 +287,25 @@ internal sealed partial class CalibrationRun
 
         await CalibrationFiles.WriteResultAsync(_directory, result);
 
-        if (result.FrequencyHz == null)
-            throw new CalibrationFailedException(Sentence(result.Error ?? "The analysis found no resonance"));
+        // A measurement that worked proposes a notch, or the notch off (0 dB) where no peak stands
+        // out; then the resonance's frequency is null. A failed one has its error and no notch.
+        if (result.Error != null || result.Failure != null || result.NotchDb == null)
+            throw new CalibrationFailedException(Sentence(result.Error ?? "The analysis proposed no notch"));
 
-        Logger.Information("Calibrate on {Device} found the resonance at {Frequency:0.0} Hz", DeviceId, result.FrequencyHz);
+        Logger.Information("Calibrate on {Device} proposes {Proposal}", DeviceId, Proposal(result));
     }
+
+    // The analysis's proposal, for the log.
+    private static string Proposal(ResonanceResult? result) =>
+        result switch
+        {
+            null => "nothing: no analysis",
+            { NotchDb: null } => "nothing: the measurement failed",
+            { NotchDb: 0 } => $"the notch off: no peak stands out (prominence {result.ProminenceDb:0.0} dB)",
+            _ =>
+                $"a notch at {result.NotchHz:0} Hz, {result.NotchDb:0.0} dB, Q {result.NotchQ:0.0}"
+                    + $" (peak {result.FrequencyHz:0.0} Hz, prominence {result.ProminenceDb:0.0} dB)",
+        };
 
     // Records the microphone while the stream plays, and 2 s after; answers the recording.
     private async Task<MicStream> RecordAsync(short[] stream, CancellationToken cancellationToken)

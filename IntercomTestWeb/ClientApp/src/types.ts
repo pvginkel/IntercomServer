@@ -54,11 +54,11 @@ export interface DeviceState {
 export type CalibrationState = 'running' | 'done' | 'failed' | 'cancelled';
 
 export interface CalibrationResult {
-  // Null when the analysis failed (error says why).
+  // Null when the analysis failed (error says why), or found no peak (the notch off).
   frequency_hz: number | null;
   error: string | null;
   // The check that failed (ResonanceFailure); null on success.
-  failure: 'too_short' | 'no_stream' | 'clipped' | 'low_snr' | 'no_peak' | 'spread' | null;
+  failure: 'too_short' | 'no_stream' | 'clipped' | 'low_snr' | 'spread' | null;
   run_frequencies_hz: number[];
   spread_hz: number;
   prominence_db: number;

@@ -93,11 +93,14 @@ checkbox only shows when `SIM_ADVERTISE_HOST` is set, since otherwise the two en
 
 ## Calibrate
 
-**Calibrate**, on a real intercom's card, finds the resonance of the intercom's case for its playback
-notch. The backend switches the intercom to its raw microphone, plays three log sweeps from 80 Hz to
-2 kHz through its speaker, records the microphone, and finds the peak between 150 and 350 Hz. The
-popup plots the response. OK pushes the intercom's audio config with `playback_notch_hz` set to the
-peak and the notch's dB and Q as they are.
+**Calibrate**, on a real intercom's card, finds the resonance of the intercom's case and proposes a
+playback notch for it. The backend switches the intercom to its raw microphone, plays three log
+sweeps from 80 Hz to 2 kHz through its speaker, records the microphone, and finds the peak between
+150 and 350 Hz. It proposes the notch's frequency, gain and Q, fitted to that peak. The gain is
+capped at −10 dB, and a capped notch is centred on the detected peak. Where the peak stands out by
+less than 6 dB, it proposes the notch off (0 dB). The popup plots the response with and without the
+proposed notch. OK pushes the intercom's audio config with all three notch fields set to the
+proposal. Cancel pushes nothing, and stops a run that is still going.
 
 A run takes about a minute and restarts the intercom twice. First it pushes the intercom's own audio
 config with the audio processing (AEC, NS, AGC), both auto volumes and the notch off. Turning the
