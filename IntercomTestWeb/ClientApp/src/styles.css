@@ -289,3 +289,100 @@ select {
   gap: 6px;
   margin-top: 18px;
 }
+
+.form-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.modal.wide {
+  width: 640px;
+}
+
+.cal-step {
+  margin: 0 0 6px;
+}
+
+.cal-note {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.cal-error {
+  margin: 0 0 10px;
+  color: #b91c1c;
+}
+
+.cal-warning {
+  margin: 6px 0 0;
+  color: #b45309;
+}
+
+.cal-plot {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.cal-plot text {
+  font-size: 11px;
+  fill: var(--muted);
+}
+
+.cal-plot .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.cal-plot .band {
+  fill: var(--accent);
+  opacity: 0.1;
+}
+
+.cal-plot .run {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  opacity: 0.3;
+}
+
+.cal-plot .mean {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.cal-plot .detected {
+  stroke: #dc2626;
+  stroke-width: 1.5;
+}
+
+.cal-plot text.detected-label {
+  fill: #dc2626;
+  font-weight: 600;
+}
+
+.cal-plot .current {
+  stroke: var(--text);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 4;
+}
+
+.cal-results {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 14px;
+}
+
+.cal-results dt {
+  color: var(--muted);
+}
+
+.cal-results dd {
+  margin: 0;
+}

@@ -1,6 +1,6 @@
-import type { AudioConfiguration } from './types';
+import type { AudioConfiguration, CalibrationStatus } from './types';
 
-async function send(method: string, path: string, body?: unknown): Promise<void> {
+async function request(method: string, path: string, body?: unknown): Promise<Response> {
   const response = await fetch(`/api${path}`, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
@@ -8,9 +8,21 @@ async function send(method: string, path: string, body?: unknown): Promise<void>
   });
 
   if (!response.ok) {
-    const text = await response.text().catch(() => '');
+    let text = await response.text().catch(() => '');
+    try {
+      const json = JSON.parse(text);
+      text = json?.error ?? json?.message ?? json?.detail ?? json?.title ?? text;
+      if (typeof text !== 'string') text = JSON.stringify(text);
+    } catch {
+      // Plain text body.
+    }
     throw new Error(`${response.status} ${response.statusText}${text ? `: ${text}` : ''}`);
   }
+  return response;
+}
+
+async function send(method: string, path: string, body?: unknown): Promise<void> {
+  await request(method, path, body);
 }
 
 const id = (value: string) => encodeURIComponent(value);
@@ -24,6 +36,17 @@ export const api = {
   restart: (device: string) => send('POST', `/devices/${id(device)}/restart`),
   setAudioConfig: (device: string, config: AudioConfiguration) =>
     send('POST', `/devices/${id(device)}/audio-config`, config),
+  startCalibration: async (device: string): Promise<CalibrationStatus> =>
+    (await request('POST', `/devices/${id(device)}/calibration`)).json(),
+  cancelCalibration: (device: string) => send('DELETE', `/devices/${id(device)}/calibration`),
+  getCalibration: async (device: string): Promise<CalibrationStatus | null> => {
+    try {
+      return await (await request('GET', `/devices/${id(device)}/calibration`)).json();
+    } catch (error) {
+      if (String(error).startsWith('Error: 404')) return null;
+      throw error;
+    }
+  },
   removeDevice: (device: string) => send('DELETE', `/devices/${id(device)}`),
 
   addSimDevice: () => send('POST', '/sim-devices'),

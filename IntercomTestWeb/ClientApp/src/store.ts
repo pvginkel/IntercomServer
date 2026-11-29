@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { DeviceConfiguration, DeviceState, DeviceLedAction, WsMessage } from './types';
+import type { CalibrationStatus, DeviceConfiguration, DeviceState, DeviceLedAction, WsMessage } from './types';
 
 export interface RealDevice {
   id: string;
@@ -23,9 +23,11 @@ interface StoreState {
   autoAccept: boolean;
   real: Record<string, RealDevice>;
   sim: Record<string, SimDevice>;
+  // Latest calibration status per device id.
+  calibration: Record<string, CalibrationStatus>;
 }
 
-let state: StoreState = { connected: false, autoAccept: false, real: {}, sim: {} };
+let state: StoreState = { connected: false, autoAccept: false, real: {}, sim: {}, calibration: {} };
 const listeners = new Set<() => void>();
 
 function set(next: StoreState) {
@@ -52,6 +54,10 @@ export function useStore(): StoreState {
 
 export function setConnected(connected: boolean) {
   set({ ...state, connected });
+}
+
+export function setCalibration(id: string, status: CalibrationStatus) {
+  set({ ...state, calibration: { ...state.calibration, [id]: status } });
 }
 
 export function applyMessage(message: WsMessage) {
@@ -97,7 +103,14 @@ export function applyMessage(message: WsMessage) {
       }
       break;
 
+    case 'calibration':
+      setCalibration(message.id, message.status);
+      break;
+
     case 'device-removed':
+      if (message.id in state.calibration) {
+        set({ ...state, calibration: without(state.calibration, message.id) });
+      }
       if (message.kind === 'real') {
         set({ ...state, real: without(state.real, message.id) });
       } else {

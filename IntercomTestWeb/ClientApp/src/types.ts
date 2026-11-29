@@ -35,6 +35,9 @@ export interface AudioConfiguration {
   recording_smoothing_factor: number;
   playback_auto_volume_enabled: boolean;
   playback_target_db: number;
+  playback_notch_hz: number;
+  playback_notch_db: number;
+  playback_notch_q: number;
 }
 
 export interface DeviceState {
@@ -46,6 +49,33 @@ export interface DeviceState {
   recording?: boolean;
   volume?: number;
   audio_config?: AudioConfiguration | null;
+}
+
+export type CalibrationState = 'running' | 'done' | 'failed' | 'cancelled';
+
+export interface CalibrationResult {
+  // Null when the analysis failed (error says why).
+  frequency_hz: number | null;
+  error: string | null;
+  run_frequencies_hz: number[];
+  spread_hz: number;
+  prominence_db: number;
+  snr_db: number;
+  delay_ms: number;
+  search_low_hz: number;
+  search_high_hz: number;
+  frequencies_hz: number[];
+  response_db: number[];
+  run_responses_db: number[][];
+  warnings?: string[];
+}
+
+export interface CalibrationStatus {
+  state: CalibrationState;
+  step: string;
+  error: string | null;
+  restored: boolean;
+  result: CalibrationResult | null;
 }
 
 export type LedState = 'on' | 'off' | 'blink';
@@ -78,5 +108,6 @@ export type WsMessage =
       led_green?: DeviceLedAction;
     }
   | { type: 'device-removed'; kind: DeviceKind; id: string }
+  | { type: 'calibration'; id: string; status: CalibrationStatus }
   | { type: 'server-settings'; auto_accept: boolean }
   | { type: 'aec-status'; state: string; has_sample: boolean };

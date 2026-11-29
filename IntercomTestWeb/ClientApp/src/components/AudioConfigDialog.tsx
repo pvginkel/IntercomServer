@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api';
 import type { AudioConfiguration } from '../types';
+import { CalibrationDialog } from './CalibrationDialog';
 
 type FieldKind = 'double' | 'int' | 'bool';
 
@@ -20,6 +21,9 @@ const FIELDS: Field[] = [
   { key: 'recording_smoothing_factor', label: 'Recording smoothing factor', kind: 'double' },
   { key: 'playback_auto_volume_enabled', label: 'Playback auto volume enabled', kind: 'bool' },
   { key: 'playback_target_db', label: 'Playback target dB', kind: 'double' },
+  { key: 'playback_notch_hz', label: 'Playback notch frequency (Hz)', kind: 'double' },
+  { key: 'playback_notch_db', label: 'Playback notch gain (dB)', kind: 'double' },
+  { key: 'playback_notch_q', label: 'Playback notch Q', kind: 'double' },
 ];
 
 type FormValues = Record<string, string | boolean>;
@@ -63,6 +67,7 @@ export function AudioConfigDialog({
 }) {
   const [values, setValues] = useState<FormValues>(() => toForm(initial));
   const [busy, setBusy] = useState(false);
+  const [calibrating, setCalibrating] = useState(false);
   const parsed = useMemo(() => parseForm(values), [values]);
 
   const setField = (key: string, value: string | boolean) =>
@@ -94,6 +99,7 @@ export function AudioConfigDialog({
   };
 
   return (
+    <>
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h2>Audio Configuration</h2>
@@ -107,6 +113,18 @@ export function AudioConfigDialog({
                   checked={!!values[field.key]}
                   onChange={(e) => setField(field.key, e.target.checked)}
                 />
+              ) : field.key === 'playback_notch_hz' ? (
+                <span className="form-inline">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={String(values[field.key])}
+                    onChange={(e) => setField(field.key, e.target.value)}
+                  />
+                  <button type="button" onClick={() => setCalibrating(true)}>
+                    Calibrate
+                  </button>
+                </span>
               ) : (
                 <input
                   type="text"
@@ -131,5 +149,13 @@ export function AudioConfigDialog({
         </div>
       </div>
     </div>
+    {calibrating && (
+      <CalibrationDialog
+        deviceId={deviceId}
+        onApplied={(hz) => setField('playback_notch_hz', String(hz))}
+        onClose={() => setCalibrating(false)}
+      />
+    )}
+    </>
   );
 }
