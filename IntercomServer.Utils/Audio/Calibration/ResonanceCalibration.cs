@@ -16,8 +16,8 @@ public static class ResonanceCalibration
     internal const double MinSnrDb = 15;
 
     // The mean response's peak in the search band must stand this far above the higher of the
-    // lowest points either side of it in the band (SweepResponse.Prominence). intercom_6's stands
-    // about 20 dB; one of 6 dB is no case resonance the notch should cut.
+    // lowest points either side of it in the band (SweepResponse.Prominence), or the notch is
+    // proposed off. intercom_6's stands about 20 dB; one of 6 dB is no case resonance to cut.
     internal const double MinProminenceDb = 6;
 
     internal const double MaxSpreadHz = 5;
@@ -238,7 +238,12 @@ public static class ResonanceCalibration
             var spread = frequencies.Max() - frequencies.Min();
             var prominence = SweepResponse.Prominence(mean, binHz, searchLow, searchHigh);
 
-            ResonanceResult Result(double? frequency, ResonanceFailure? failure, string? error) =>
+            ResonanceResult Result(
+                double? frequency,
+                ResonanceFailure? failure,
+                string? error,
+                Notch? notch = null
+            ) =>
                 new ResonanceResult(
                     frequency,
                     error,
@@ -256,6 +261,12 @@ public static class ResonanceCalibration
                 {
                     Failure = failure,
                     Warnings = _warnings.ToArray(),
+                    NotchHz = notch is { GainDb: < 0 } on ? on.FrequencyHz : null,
+                    NotchDb = notch?.GainDb,
+                    NotchQ = notch is { GainDb: < 0 } q ? q.Q : null,
+                    CorrectedResponseDb = notch is { } n
+                        ? responseDb.Select((d, j) => d + n.FirmwareDb(_rate, grid[j])).ToArray()
+                        : [],
                 };
 
             if (clippedFraction > MaxClippedFraction)
@@ -278,15 +289,10 @@ public static class ResonanceCalibration
                     )
                 );
             }
+            // No peak stands out: the notch is off, and the runs have no peak to agree on.
             if (prominence < MinProminenceDb)
             {
-                return Result(
-                    null,
-                    ResonanceFailure.NoPeak,
-                    Invariant(
-                        $"No resonance stands out between {searchLow:0} and {searchHigh:0} Hz: the highest peak there rises {prominence:0.0} dB above its surroundings, and calibration needs {MinProminenceDb:0} dB."
-                    )
-                );
+                return Result(null, null, null, new Notch(0, 0, 0));
             }
             if (spread > MaxSpreadHz)
             {
@@ -299,7 +305,17 @@ public static class ResonanceCalibration
                     )
                 );
             }
-            return Result(Median(frequencies), null, null);
+            var frequency = Median(frequencies);
+            var proposal = NotchFit.Fit(mean, binHz, _rate, searchLow, searchHigh, frequency);
+            if (proposal.GainDb <= -NotchFit.MaxCutDb)
+            {
+                _warnings.Add(
+                    Invariant(
+                        $"The resonance rises {prominence:0} dB above its surroundings, and the notch cuts {NotchFit.MaxCutDb:0} dB of it at most."
+                    )
+                );
+            }
+            return Result(frequency, null, null, proposal);
         }
 
         /// <summary>

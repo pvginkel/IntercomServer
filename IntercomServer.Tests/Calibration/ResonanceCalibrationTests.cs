@@ -6,9 +6,11 @@ namespace IntercomServer.Tests.Calibration;
 /// Calibrate's sweeps and their analysis: the stream is a lead silence, then each log sweep at
 /// its RMS level followed by its gap of silence. Played through a synthetic intercom — a case
 /// resonance, a roll-off below it and a second peak above it, a delay, noise, a mild nonlinearity
-/// and lost packets — its recording gives the resonance's frequency within a hertz. A recording of
-/// noise alone finds no stream, sweeps too quiet above the noise fail on their SNR, and a response
-/// with no peak in the search band fails on its prominence, its plot still drawn.
+/// and lost packets — its recording gives the resonance's frequency within a hertz, and a notch
+/// fitted to it: a small resonance's own gain and Q, a big one's cut capped at 10 dB. A unit with
+/// no peak in the search band has its notch off. A recording of noise alone, one too short, a
+/// clipping microphone, sweeps too quiet above the noise and sweeps that disagree on the peak fail,
+/// with no notch.
 /// </summary>
 public sealed class ResonanceCalibrationTests
 {
@@ -37,7 +39,7 @@ public sealed class ResonanceCalibrationTests
     }
 
     [Fact]
-    public void The_resonance_of_a_synthetic_intercom_is_found_within_a_hertz()
+    public void A_big_resonance_is_found_within_a_hertz_and_its_notch_capped_at_10_dB()
     {
         var intercom = new SyntheticIntercom { ResonanceHz = 237 };
         // Two packets lost in the second sweep, one where it passes the resonance.
@@ -61,8 +63,63 @@ public sealed class ResonanceCalibrationTests
         Assert.True(result.ProminenceDb > 15, $"prominence {result.ProminenceDb:0.0} dB");
         Assert.Contains(result.Warnings, w => w.StartsWith("2 lost packets"));
         AssertPlot(result);
-        var peak = result.FrequenciesHz[IndexOfMax(result.ResponseDb)];
-        Assert.InRange(peak, 233, 241);
+        var peak = IndexOfMax(result.ResponseDb);
+        Assert.InRange(result.FrequenciesHz[peak], 233, 241);
+
+        Assert.InRange(result.NotchHz!.Value, 236, 238);
+        Assert.Equal(-10, result.NotchDb);
+        Assert.InRange(result.NotchQ!.Value, 1, 30);
+        Assert.Equal(300, result.CorrectedResponseDb.Count);
+        Assert.InRange(result.ResponseDb[peak] - result.CorrectedResponseDb[peak], 9, 10);
+    }
+
+    [Fact]
+    public void A_small_resonance_gets_a_notch_of_its_own_gain_and_Q()
+    {
+        // Without the second peak: its skirt would hold this one's prominence near 6 dB, where
+        // the notch is off.
+        var intercom = new SyntheticIntercom
+        {
+            ResonanceHz = 237,
+            ResonanceDb = 8,
+            ResonanceQ = 8,
+            SecondPeak = false,
+        };
+
+        var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
+
+        Assert.Null(result.Failure);
+        Assert.InRange(result.FrequencyHz!.Value, 236, 238);
+        Assert.InRange(result.NotchHz!.Value, 236, 238);
+        Assert.InRange(result.NotchDb!.Value, -9, -7);
+        Assert.InRange(result.NotchQ!.Value, 7, 9);
+        // The notch flattens the peak: what is left of it around 237 Hz is flat within a decibel
+        // or so.
+        var around = Enumerable
+            .Range(0, result.FrequenciesHz.Count)
+            .Where(j => result.FrequenciesHz[j] is >= 215 and <= 260)
+            .Select(j => result.CorrectedResponseDb[j])
+            .ToArray();
+        Assert.InRange(around.Max() - around.Min(), 0, 1.5);
+    }
+
+    [Fact]
+    public void A_unit_with_no_peak_in_the_band_has_its_notch_off()
+    {
+        var intercom = new SyntheticIntercom { ResonanceHz = null };
+
+        var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
+
+        Assert.Null(result.Failure);
+        Assert.Null(result.Error);
+        Assert.Null(result.FrequencyHz);
+        Assert.True(result.ProminenceDb < 6, $"prominence {result.ProminenceDb:0.0} dB");
+        Assert.Equal(Plan.Sweeps, result.RunFrequenciesHz.Count);
+        Assert.Null(result.NotchHz);
+        Assert.Equal(0, result.NotchDb);
+        Assert.Null(result.NotchQ);
+        AssertPlot(result);
+        Assert.Equal(result.ResponseDb, result.CorrectedResponseDb);
     }
 
     [Fact]
@@ -72,12 +129,33 @@ public sealed class ResonanceCalibrationTests
 
         var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
 
-        Assert.Equal(ResonanceFailure.NoStream, result.Failure);
-        Assert.Null(result.FrequencyHz);
-        Assert.False(string.IsNullOrEmpty(result.Error));
+        AssertFailed(ResonanceFailure.NoStream, result);
         Assert.Empty(result.FrequenciesHz);
         Assert.Empty(result.ResponseDb);
         Assert.Empty(result.RunResponsesDb);
+    }
+
+    [Fact]
+    public void A_recording_that_stops_before_the_last_sweep_has_ended_is_too_short()
+    {
+        var intercom = new SyntheticIntercom { ResonanceHz = 237 };
+        var recording = intercom.Record(ResonanceCalibration.BuildStream(Plan));
+
+        var result = ResonanceCalibration.Analyze(Plan, recording.AsSpan(0, recording.Length - 4 * Plan.SampleRate));
+
+        AssertFailed(ResonanceFailure.TooShort, result);
+        Assert.InRange(result.DelayMs, 1299, 1301);
+    }
+
+    [Fact]
+    public void A_microphone_that_clips_fails_the_measurement()
+    {
+        var intercom = new SyntheticIntercom { ResonanceHz = 237, GainDb = 14 };
+
+        var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
+
+        AssertFailed(ResonanceFailure.Clipped, result);
+        AssertPlot(result);
     }
 
     [Fact]
@@ -87,27 +165,33 @@ public sealed class ResonanceCalibrationTests
 
         var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
 
-        Assert.Equal(ResonanceFailure.LowSnr, result.Failure);
-        Assert.Null(result.FrequencyHz);
-        Assert.False(string.IsNullOrEmpty(result.Error));
+        AssertFailed(ResonanceFailure.LowSnr, result);
         Assert.True(result.SnrDb < 15, $"SNR {result.SnrDb:0.0} dB");
         Assert.InRange(result.DelayMs, 1299, 1301);
         AssertPlot(result);
     }
 
     [Fact]
-    public void A_response_with_no_peak_in_the_band_fails_with_its_plot_still_drawn()
+    public void Sweeps_that_disagree_on_the_peak_fail_on_their_spread()
     {
-        var intercom = new SyntheticIntercom { ResonanceHz = null };
+        var intercom = new SyntheticIntercom { ResonanceHzBySweep = [237, 237, 247] };
 
         var result = ResonanceCalibration.Analyze(Plan, intercom.Record(ResonanceCalibration.BuildStream(Plan)));
 
-        Assert.Equal(ResonanceFailure.NoPeak, result.Failure);
-        Assert.Null(result.FrequencyHz);
-        Assert.False(string.IsNullOrEmpty(result.Error));
-        Assert.True(result.ProminenceDb < 6, $"prominence {result.ProminenceDb:0.0} dB");
-        Assert.Equal(Plan.Sweeps, result.RunFrequenciesHz.Count);
+        AssertFailed(ResonanceFailure.Spread, result);
+        Assert.InRange(result.SpreadHz, 9, 11);
         AssertPlot(result);
+    }
+
+    private static void AssertFailed(ResonanceFailure failure, ResonanceResult result)
+    {
+        Assert.Equal(failure, result.Failure);
+        Assert.False(string.IsNullOrEmpty(result.Error));
+        Assert.Null(result.FrequencyHz);
+        Assert.Null(result.NotchHz);
+        Assert.Null(result.NotchDb);
+        Assert.Null(result.NotchQ);
+        Assert.Empty(result.CorrectedResponseDb);
     }
 
     private static void AssertPlot(ResonanceResult result)
@@ -145,15 +229,24 @@ public sealed class ResonanceCalibrationTests
 
 /// <summary>
 /// An intercom's speaker and microphone, simulated: the stream played at a gain, the speaker's
-/// roll-off below 150 Hz, the case resonance, a second peak at 420 Hz, the microphone's mild
-/// compression (a small cubic term), 1.3 s of delay, white noise at -70 dBFS, int16, and a 20 ms
-/// run of zeros for each lost packet.
+/// roll-off below 150 Hz, the case resonance (by default +20 dB at Q 16; a resonance by sweep
+/// changes between sweeps, in their gaps), a second peak at 420 Hz unless it is left out, the
+/// microphone's mild compression (a small cubic term), 1.3 s of delay, white noise at -70 dBFS,
+/// int16, and a 20 ms run of zeros for each lost packet.
 /// </summary>
 file sealed class SyntheticIntercom
 {
     private const int Rate = 16000;
 
     public double? ResonanceHz { get; init; }
+
+    public double[]? ResonanceHzBySweep { get; init; }
+
+    public double ResonanceDb { get; init; } = 20;
+
+    public double ResonanceQ { get; init; } = 16;
+
+    public bool SecondPeak { get; init; } = true;
 
     public double GainDb { get; init; }
 
@@ -166,9 +259,27 @@ file sealed class SyntheticIntercom
         Biquad.HighPass(150, 0.7).Apply(signal);
         if (ResonanceHz is { } resonance)
         {
-            Biquad.Peak(resonance, 20, 16).Apply(signal);
+            Biquad.Peak(resonance, ResonanceDb, ResonanceQ).Apply(signal);
         }
-        Biquad.Peak(420, 10, 4).Apply(signal);
+        if (ResonanceHzBySweep is { } bySweep)
+        {
+            var plan = SweepPlan.Default;
+            var period = (int)((plan.SweepSeconds + plan.GapSeconds) * Rate);
+            // From the middle of the gap before each sweep to the middle of the gap after it.
+            var from = 0;
+            for (var k = 0; k < bySweep.Length; k++)
+            {
+                var to = k == bySweep.Length - 1
+                    ? signal.Length
+                    : (int)((plan.LeadSeconds + plan.SweepSeconds + plan.GapSeconds / 2) * Rate) + k * period;
+                Biquad.Peak(bySweep[k], ResonanceDb, ResonanceQ).Apply(signal.AsSpan(from, to - from));
+                from = to;
+            }
+        }
+        if (SecondPeak)
+        {
+            Biquad.Peak(420, 10, 4).Apply(signal);
+        }
 
         var random = new Random(1234);
         var noise = 32768 * Math.Pow(10, -70 / 20.0);
@@ -210,7 +321,7 @@ file sealed class SyntheticIntercom
             return new Biquad((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha);
         }
 
-        public void Apply(double[] x)
+        public void Apply(Span<double> x)
         {
             double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
             for (var i = 0; i < x.Length; i++)
