@@ -91,6 +91,39 @@ the server hears the device, but a physical intercom's audio cannot reach it. Sw
 because a conversation reads the endpoint when it starts. The setting is kept in `Devices.json`. The
 checkbox only shows when `SIM_ADVERTISE_HOST` is set, since otherwise the two endpoints are the same.
 
+## Calibrate
+
+**Calibrate**, on a real intercom's card, finds the resonance of the intercom's case for its playback
+notch. The backend switches the intercom to its raw microphone, plays three log sweeps from 80 Hz to
+2 kHz through its speaker, records the microphone, and finds the peak between 150 and 350 Hz. The
+popup plots the response. OK pushes the intercom's audio config with `playback_notch_hz` set to the
+peak and the notch's dB and Q as they are.
+
+A run takes about a minute and restarts the intercom twice. First it pushes the intercom's own audio
+config with the audio processing (AEC, NS, AGC), both auto volumes and the notch off. Turning the
+processing off restarts it. It then sets the volume to 0.8 and plays the sweeps at that volume, out
+loud. At the end it puts back the volume and the audio config exactly as it read them, and that
+restarts the intercom again. It restores after a failure, a cancel or the app's stop too. A run
+reports `done` only once the intercom's state confirms the restore. If it cannot confirm it, the run
+fails with a message that the intercom may still be in its measurement configuration. Push its audio
+config and volume by hand then.
+
+The run is the backend's, so closing the page does not stop it; Cancel does. One run goes at a time,
+on any device. It refuses an intercom that is offline or recording, since recording means a call or a
+conversation is on. Should a call or a conversation switch the recording off or restart it mid-run,
+the run fails rather than analyse a broken recording. The REST API is `POST`, `DELETE` and `GET` on
+`/api/devices/{id}/calibration`, and each status change also goes out as a `calibration` event on
+`/ws/events`.
+
+The intercom sends its microphone to a UDP port that the run borrows from the simulated devices' pool
+(`SIM_UDP_PORTS`, at `SIM_ADVERTISE_HOST`) and returns when it ends. When simulated devices hold
+every port, Calibrate does not start. Without the pool it takes an ephemeral port at this host's
+address, as a simulated device does.
+
+Each run leaves its data in `$DATA_DIR/calibrations/<UTC start>-<device id>/`: `recording.wav` (the
+raw microphone at 16 kHz, gaps zero-filled), `stream.wav` (the sweeps as sent), `result.json` (the
+analysis) and `run.json` (its last status, what it pushed, and the packet counts).
+
 ## Front-end development
 
 For HMR while iterating on the React app, run the Vite dev server (it proxies `/api` and `/ws` to
