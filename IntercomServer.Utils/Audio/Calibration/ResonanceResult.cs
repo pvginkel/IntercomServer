@@ -29,7 +29,10 @@ public sealed record ResonanceResult(
     /// <summary>Which check failed; null on success.</summary>
     public ResonanceFailure? Failure { get; init; }
 
-    /// <summary>The proposed notch's frequency, a whole hertz; null when it is off or failed.</summary>
+    /// <summary>
+    /// The proposed notch's frequency: <see cref="FrequencyHz"/> to a whole hertz; null when it is
+    /// off or failed.
+    /// </summary>
     public double? NotchHz { get; init; }
 
     /// <summary>

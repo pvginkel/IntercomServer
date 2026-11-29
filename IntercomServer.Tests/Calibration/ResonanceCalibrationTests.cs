@@ -6,11 +6,11 @@ namespace IntercomServer.Tests.Calibration;
 /// Calibrate's sweeps and their analysis: the stream is a lead silence, then each log sweep at
 /// its RMS level followed by its gap of silence. Played through a synthetic intercom — a case
 /// resonance, a roll-off below it and a second peak above it, a delay, noise, a mild nonlinearity
-/// and lost packets — its recording gives the resonance's frequency within a hertz, and a notch
-/// fitted to it: a small resonance's own gain and Q, a big one's cut capped at 10 dB. A unit with
-/// no peak in the search band has its notch off. A recording of noise alone, one too short, a
-/// clipping microphone, sweeps too quiet above the noise and sweeps that disagree on the peak fail,
-/// with no notch.
+/// and lost packets — its recording gives the resonance's frequency within a hertz, and a notch at
+/// that frequency fitted to the peak: a small resonance's own gain and Q, a big one's cut capped at
+/// 10 dB. A unit with no peak in the search band has its notch off. A recording of noise alone, one
+/// too short, a clipping microphone, sweeps too quiet above the noise and sweeps that disagree on
+/// the peak fail, with no notch.
 /// </summary>
 public sealed class ResonanceCalibrationTests
 {
@@ -66,7 +66,7 @@ public sealed class ResonanceCalibrationTests
         var peak = IndexOfMax(result.ResponseDb);
         Assert.InRange(result.FrequenciesHz[peak], 233, 241);
 
-        Assert.InRange(result.NotchHz!.Value, 236, 238);
+        Assert.Equal(Math.Round(result.FrequencyHz!.Value), result.NotchHz);
         Assert.Equal(-10, result.NotchDb);
         Assert.InRange(result.NotchQ!.Value, 1, 30);
         Assert.Equal(300, result.CorrectedResponseDb.Count);
@@ -90,7 +90,7 @@ public sealed class ResonanceCalibrationTests
 
         Assert.Null(result.Failure);
         Assert.InRange(result.FrequencyHz!.Value, 236, 238);
-        Assert.InRange(result.NotchHz!.Value, 236, 238);
+        Assert.Equal(Math.Round(result.FrequencyHz!.Value), result.NotchHz);
         Assert.InRange(result.NotchDb!.Value, -9, -7);
         Assert.InRange(result.NotchQ!.Value, 7, 9);
         // The notch flattens the peak: what is left of it around 237 Hz is flat within a decibel
