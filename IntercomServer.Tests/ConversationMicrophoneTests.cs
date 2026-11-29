@@ -203,7 +203,7 @@ public sealed class ConversationMicrophoneTests
     }
 
     [Fact]
-    public void Packets_whose_size_does_not_divide_the_delay_pass_in_place_with_no_splice()
+    public void Packets_of_mixed_sizes_pass_in_place_with_no_splice()
     {
         var gate = Gate();
 
