@@ -104,6 +104,10 @@ public sealed class LiveSessionTests
             Parse("""{"event_id":"e","type":"session.input_transcript.delta","delta":" Hallo","start_ms":6800,"end_ms":7000}""")
         );
         Assert.Equal(
+            new LiveOutputTranscript(" Hoi,", 1400, 1700),
+            Parse("""{"event_id":"e","type":"session.output_transcript.delta","delta":" Hoi,","start_ms":1400,"end_ms":1700}""")
+        );
+        Assert.Equal(
             new LiveError("immutable_field_update", "The model cannot change."),
             Parse("""{"type":"error","error":{"type":"invalid_request_error","code":"immutable_field_update","message":"The model cannot change."}}""")
         );

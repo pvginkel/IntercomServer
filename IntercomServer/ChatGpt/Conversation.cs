@@ -70,6 +70,7 @@ internal sealed class Conversation
     private readonly LiveAudioStream _audioOut;
     private readonly Microphone _microphone;
     private readonly HeardTurns _heard;
+    private readonly SaidResponses _said;
 
     private readonly object _writerLock = new();
     private WaveFileWriter? _receivedWriter;
@@ -131,6 +132,7 @@ internal sealed class Conversation
         _outResampler = new StreamingResampler(_sessionRate, outputFormat.SampleRate);
         _audioOut = new LiveAudioStream((int)(outputFormat.BytesPerSecond * PrerollSeconds));
         _heard = new HeardTurns(device.DeviceId, HeardTurns.Pause);
+        _said = new SaidResponses(device.DeviceId, SaidResponses.Gap, SaidResponses.Quiet);
 
         // Take the MCP lease once nothing above can throw: it keeps the shared MCP connections
         // open for this conversation's whole lifetime (through close-out) and is released in
@@ -301,6 +303,7 @@ internal sealed class Conversation
         _microphone.Stop();
         _audioOut.Complete();
         _heard.Dispose();
+        _said.Dispose();
 
         _cts.Cancel();
         session?.Dispose();
@@ -387,6 +390,10 @@ internal sealed class Conversation
                     case LiveInputTranscript transcript:
                         _activity.Heard();
                         _heard.Add(transcript.Delta);
+                        break;
+
+                    case LiveOutputTranscript transcript:
+                        _said.Add(transcript.Delta, transcript.StartMs, transcript.EndMs);
                         break;
 
                     case LiveFunctionCall call:

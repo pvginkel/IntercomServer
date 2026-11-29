@@ -98,11 +98,18 @@ below turns the gate off: the model is handed the microphone as it comes, with n
 `scripts/mic_gate_sim.py` runs the gate over a `_mic_` capture (`CHATGPT_DEBUG_AUDIO_DIR`), to try
 other settings without the server.
 
-### What the model heard
+### What the model heard and said
 
 Live transcribes the user's speech, and the server logs each of the user's turns at Information
 level, as `ChatGPT heard the user at <device> say: <transcript>`. A turn ends once 2.5 s pass with
 no new fragment of transcript, or when the conversation is torn down.
+
+Live also transcribes the model's own speech, each fragment with its times from the session's
+start, and the server logs each of its responses at Information level beside the user's turns, as
+`ChatGPT said to the user at <device>, <start> to <end> ms into the session: <transcript>`. A
+response ends at a gap of 1 s in the model's speech by those times, once 2.5 s pass with no new
+fragment, or when the conversation is torn down. The times set what the model said against the
+audio, such as whether it spoke over the user's first words.
 
 ### The reply
 
