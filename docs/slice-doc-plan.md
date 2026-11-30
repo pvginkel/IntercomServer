@@ -40,8 +40,13 @@ whole diff, in one pass.
    has read, and only the test phase's push meets that
    ([`slice-test-plan.md`](slice-test-plan.md), step 2), so the code phase that changes the
    deploy's shape (a new secret, volume, port or Keycloak client) brings the README along in its
-   own commit. A gap this phase finds there goes in the close-out. The chart's `chart/files/*.md`
-   are the server's prompts, product behaviour rather than docs: never edited here.
+   own commit. A gap this phase finds there goes in the close-out `--for` the next slice still to
+   run that changes IntercomDeploy, from the spec repo's `slices/` or `slices/backlog/`: that
+   slice's code phase commits the README and its plan Job lands it. With no such slice, it goes
+   `--for` the next free slice number, which the operator holds. Never to the wrap-up: the driver
+   pushes the wrap-up's commit to IntercomDeploy's `main` with no plan Job. The chart's
+   `chart/files/*.md` are the server's prompts, product behaviour rather than docs: never edited
+   here.
 5. **Another repo the slice created or changed** follows its own slice doc plan where it has one,
    else its `README.md`.
 
