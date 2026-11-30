@@ -47,6 +47,24 @@ public sealed class HarnessTests
         Assert.True(packet.Payload.Length > 0);
     }
 
+    // Kestrel answers a request outside the test's async flow, which the server's log follows
+    // everywhere else.
+    [Fact]
+    public async Task What_the_server_logs_answering_a_request_reaches_the_test_that_made_it()
+    {
+        using var log = ServerLog.Capture();
+        await using var harness = await ServerHarness.StartAsync();
+
+        using var published = await harness.PublishAsync(
+            harness.Issuer.TokenWithRoles("pipeline"),
+            "7",
+            AppReleases.Apk()
+        );
+
+        Assert.Equal(HttpStatusCode.Created, published.StatusCode);
+        await log.LoggedAsync<AppReleaseStore>("Published app release 7.");
+    }
+
     [Fact]
     public async Task Two_servers_side_by_side_each_hear_only_their_own_broker_and_devices()
     {

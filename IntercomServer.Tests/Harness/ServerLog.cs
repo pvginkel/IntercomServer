@@ -8,7 +8,8 @@ namespace IntercomServer.Tests.Harness;
 
 /// <summary>
 /// What the servers a test starts log from <see cref="Capture"/> on, until it is disposed: the
-/// events logged in the test's flow, which every task and timer its servers start inherits.
+/// events logged in the test's flow, which every task and timer its servers start inherits, and
+/// those its servers log answering a request (<see cref="TestLogging"/>).
 /// </summary>
 internal sealed class ServerLog : IDisposable
 {

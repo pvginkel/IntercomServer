@@ -1,13 +1,18 @@
 using System.Net;
 using IntercomServer.Utils;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Protocol;
+using Serilog.Context;
+using Serilog.Extensions.Logging;
 
 namespace IntercomServer.Tests.Harness;
 
@@ -16,13 +21,15 @@ namespace IntercomServer.Tests.Harness;
 /// against a broker and a Keycloak realm of its own (<see cref="TestIssuer"/>), with its own ports
 /// and data directory. The server reads only the
 /// settings the harness gives it, never the process environment, so tests run side by side and
-/// nothing set where the suite runs reaches them: ChatGPT is off, as no API key is given.
+/// nothing set where the suite runs reaches them: ChatGPT is off, as no API key is given. What
+/// the server logs goes to the output of the test that started it (<see cref="TestLogging"/>).
 /// </summary>
 internal sealed class ServerHarness : IAsyncDisposable
 {
     private static readonly HttpClient Http = new() { Timeout = Timeouts.Observe };
 
     private readonly IHost _host;
+    private readonly string _logKey;
     private readonly IMqttClient _homeAssistant;
     private readonly List<TestDevice> _devices = [];
     private readonly List<MqttObserver> _observers = [];
@@ -32,6 +39,7 @@ internal sealed class ServerHarness : IAsyncDisposable
         TestBroker broker,
         TestIssuer issuer,
         IHost host,
+        string logKey,
         int httpPort,
         string dataDirectory,
         IMqttClient homeAssistant
@@ -40,6 +48,7 @@ internal sealed class ServerHarness : IAsyncDisposable
         Broker = broker;
         Issuer = issuer;
         _host = host;
+        _logKey = logKey;
         HttpPort = httpPort;
         DataDirectory = dataDirectory;
         _homeAssistant = homeAssistant;
@@ -142,10 +151,25 @@ internal sealed class ServerHarness : IAsyncDisposable
                 options => options.BackchannelHttpHandler = TestIssuer.CreateBackchannel()
             )
         );
+        // Kestrel answers a request outside the test's flow, which the log follows elsewhere: what
+        // the server logs answering it, and what the framework logs, its unhandled exceptions
+        // included, carry the server's key to the test.
+        var logKey = TestLogging.RegisterServer();
+        builder.ConfigureServices(composition => TagLog(composition, logKey));
         if (services != null)
             builder.ConfigureServices(services);
 
-        var host = builder.Build();
+        IHost host;
+        try
+        {
+            host = builder.Build();
+        }
+        catch
+        {
+            TestLogging.UnregisterServer(logKey);
+            throw;
+        }
+
         int httpPort;
         try
         {
@@ -162,6 +186,7 @@ internal sealed class ServerHarness : IAsyncDisposable
             // A start that failed after the web host started leaves it listening.
             await host.StopAsync();
             await ((IAsyncDisposable)host).DisposeAsync();
+            TestLogging.UnregisterServer(logKey);
             throw;
         }
 
@@ -172,14 +197,51 @@ internal sealed class ServerHarness : IAsyncDisposable
 
             var homeAssistant = await broker.ConnectAsync("home-assistant");
 
-            return new ServerHarness(broker, issuer, host, httpPort, dataDirectory, homeAssistant);
+            return new ServerHarness(broker, issuer, host, logKey, httpPort, dataDirectory, homeAssistant);
         }
         catch
         {
             await host.StopAsync();
             await ((IAsyncDisposable)host).DisposeAsync();
+            TestLogging.UnregisterServer(logKey);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Tags with <paramref name="logKey"/> what the server logs answering a request, through
+    /// the outermost middleware, and everything the framework logs, through the server's own
+    /// Serilog provider, replaced by one whose logger carries the key.
+    /// </summary>
+    private static void TagLog(IServiceCollection composition, string logKey)
+    {
+        composition.AddSingleton<IStartupFilter>(new LogKeyStartupFilter(logKey));
+
+        composition.Remove(
+            composition.Single(registration =>
+                registration.ServiceType == typeof(ILoggerProvider)
+                && registration.ImplementationInstance is SerilogLoggerProvider
+            )
+        );
+        composition.AddSingleton<ILoggerProvider>(
+            new SerilogLoggerProvider(Serilog.Log.Logger.ForContext(TestLogging.ServerProperty, logKey))
+        );
+    }
+
+    private sealed class LogKeyStartupFilter(string logKey) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) =>
+            app =>
+            {
+                app.Use(
+                    async (context, request) =>
+                    {
+                        using (LogContext.PushProperty(TestLogging.ServerProperty, logKey))
+                            await request(context);
+                    }
+                );
+                next(app);
+            };
     }
 
     /// <summary>Connects a device under <paramref name="prefix"/>; it publishes nothing until the test says so.</summary>
@@ -320,6 +382,7 @@ internal sealed class ServerHarness : IAsyncDisposable
         await Broker.DisposeAsync();
         await Issuer.DisposeAsync();
 
+        TestLogging.UnregisterServer(_logKey);
         Directory.Delete(DataDirectory, recursive: true);
     }
 }
