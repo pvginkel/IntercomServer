@@ -138,6 +138,44 @@ public sealed class CallTests
         await Calls.AssertNoCallAsync(dropped, caller, answerer);
     }
 
+    // The click is published right behind the drop, so it reaches the server while the drop's
+    // leave is still sending the others their endpoint removals: the server finishes the leave
+    // first, and the click then ends the call for both.
+    [Theory]
+    [MemberData(nameof(Calls.Drops), MemberType = typeof(Calls))]
+    public async Task A_click_right_behind_a_device_dropping_out_of_a_call_ends_it_for_the_others(
+        string drop
+    )
+    {
+        await using var harness = await ServerHarness.StartAsync();
+        var caller = await harness.AddDeviceAsync("0x0a0001");
+        var answerer = await harness.AddDeviceAsync("0x0a0002");
+        var dropped = await harness.AddDeviceAsync("0x0a0003");
+        await caller.ComeOnlineAsync();
+        await answerer.ComeOnlineAsync();
+        await dropped.ComeOnlineAsync();
+        await Calls.StartAsync(caller, answerer, dropped);
+        await Calls.JoinAsync(dropped, caller, answerer);
+
+        await Calls.DropAsync(dropped, drop);
+        await caller.ClickAsync();
+
+        await caller.ExpectCommandsAsync(
+            RemoveEndpoint(dropped.Endpoint),
+            GreenLed(Led.Off),
+            Recording(false),
+            RemoveEndpoint(answerer.Endpoint)
+        );
+        await answerer.ExpectCommandsAsync(
+            RemoveEndpoint(dropped.Endpoint),
+            GreenLed(Led.Off),
+            Recording(false),
+            RemoveEndpoint(caller.Endpoint)
+        );
+        await dropped.ComeOnlineAsync();
+        await Calls.AssertNoCallAsync(dropped, caller, answerer);
+    }
+
     [Fact]
     public async Task Under_auto_accept_a_click_puts_every_other_online_enabled_device_straight_into_the_call()
     {

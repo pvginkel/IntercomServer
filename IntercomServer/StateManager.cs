@@ -45,24 +45,6 @@ internal class StateManager
         // When a conversation ends (hang-up, model goodbye, error, disconnect), reset the
         // device that was chatting.
         _conversation.SessionEnded += async (_, device) => await CleanupChat(device);
-
-        // An async event handler: what it throws would take down the process, not reach the
-        // MQTT handler's log.
-        _devices.DeviceRemoved += async (_, e) =>
-        {
-            try
-            {
-                await DropAsync(e.Device);
-            }
-            catch (Exception ex)
-            {
-                Logger.Error(
-                    ex,
-                    "Failed to drop removed device {Device} from its call",
-                    e.Device.DeviceId
-                );
-            }
-        };
     }
 
     /// <summary>Whether <paramref name="device"/> is calling, ringing or in a call. Safe to call from any thread.</summary>
@@ -71,6 +53,11 @@ internal class StateManager
         lock (_callState)
             return _callingDevice == device || _ringing.Contains(device) || _inCall.Contains(device);
     }
+
+    // A device whose retained configuration or state is cleared has been removed from the server.
+    // The MQTT handler awaits this under its lock, like every other message's call-state work,
+    // so a click that comes in behind the removal finds the device already out of the call.
+    public Task HandleDeviceRemoved(Device device) => DropAsync(device);
 
     // A device that has gone offline (typically surfaced by its retained last-will state
     // message, "online": false) can no longer hang up from its own button, so it drops out.

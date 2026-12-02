@@ -322,6 +322,7 @@ internal class Server(
                 if (payload == null)
                 {
                     devices.Remove(device);
+                    await state.HandleDeviceRemoved(device);
                     break;
                 }
 
@@ -342,6 +343,7 @@ internal class Server(
                 if (payload == null)
                 {
                     devices.Remove(device);
+                    await state.HandleDeviceRemoved(device);
                     break;
                 }
 
