@@ -153,7 +153,7 @@ named as a publish writes it (`012.apk`, `0.apk`, `beta.apk`) is not offered.
 
 Environment variables, read at the start; unset or empty, a setting takes its default. A value that
 is not a number where the table asks for one, a limit that is not positive, or an issuer that is
-not an HTTPS URL stops the server at its start.
+not an HTTPS URL stops the server at its start, naming the setting.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

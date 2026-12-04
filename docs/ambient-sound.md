@@ -141,8 +141,8 @@ error and answers 500.
 ## Settings
 
 Environment variables, read at the start; unset or empty, a setting takes its default. A value
-that is not a number where the table asks for one stops the server at its start, and so does a
-value the table does not allow, naming the setting.
+that is not a number where the table asks for one, or one the table does not allow, stops the
+server at its start, naming the setting.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
