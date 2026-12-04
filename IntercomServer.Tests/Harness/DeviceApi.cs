@@ -7,11 +7,11 @@ namespace IntercomServer.Tests.Harness;
 
 /// <summary>
 /// The device routes under <c>/api/devices</c>, driven as the tests and the operator by hand call
-/// them, and the ToiletAutomation devices the ambient player plays on.
+/// them, and the ToiletAutomation devices.
 /// </summary>
 internal static class DeviceApi
 {
-    /// <summary>The prefix the ToiletAutomation devices publish under, the ambient player's by default.</summary>
+    /// <summary>The prefix the ToiletAutomation devices publish under, one the server finds devices under by default.</summary>
     public const string ToiletPrefix = "toilet_automation";
 
     /// <summary>The format a ToiletAutomation device plays: mono 48 kHz 16-bit.</summary>
