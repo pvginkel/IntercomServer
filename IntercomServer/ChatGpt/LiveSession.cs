@@ -120,16 +120,6 @@ internal sealed class LiveSession : IDisposable
                         ["tools"] = ToolsJson(options.BackendTools),
                     },
                 },
-                ["input"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["type"] = "message",
-                        ["role"] = "developer",
-                        ["content"] = new JsonArray(
-                            new JsonObject { ["type"] = "input_text", ["text"] = options.Greeting }
-                        ),
-                    }
-                ),
             },
         };
 
@@ -367,7 +357,6 @@ internal sealed class LiveSession : IDisposable
 /// <param name="BackendModel">The model the session delegates to through Responses delegation.</param>
 /// <param name="BackendInstructions">The backend model's instructions.</param>
 /// <param name="BackendTools">The backend's tools at the start; its tool search adds to them.</param>
-/// <param name="Greeting">A developer message in the session's startup input.</param>
 internal sealed record LiveSessionOptions(
     string Model,
     string Instructions,
@@ -375,8 +364,7 @@ internal sealed record LiveSessionOptions(
     string Voice,
     string BackendModel,
     string BackendInstructions,
-    IReadOnlyList<BackendTool> BackendTools,
-    string Greeting
+    IReadOnlyList<BackendTool> BackendTools
 );
 
 /// <summary>An event a Live session sends.</summary>

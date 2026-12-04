@@ -8,9 +8,9 @@ namespace IntercomServer.Tests;
 /// <summary>
 /// The bridge's client of OpenAI's Live API starts a session with what Live fixes at its start:
 /// the model, the voice model's instructions, one PCM rate for both directions, the voice, the
-/// backend of Responses delegation with its model, its instructions and its tools, and a developer
-/// message that asks for the greeting. An intercom's 16 kHz microphone sets a 16 kHz session, so it
-/// goes in unresampled. OpenAI's events are read as the bridge acts on them: the backend's function
+/// backend of Responses delegation with its model, its instructions and its tools. It starts with
+/// no input, so the model does not speak first: she never greets, and the caller speaks first. An
+/// intercom's 16 kHz microphone sets a 16 kHz session, so it goes in unresampled. OpenAI's events are read as the bridge acts on them: the backend's function
 /// calls, its calls of the bridge's tool search, its web searches and the ends of its responses come
 /// wrapped in a response event, as do the starts of its responses. A call is answered by its id, a
 /// tool search with the tools it found, and the backend is then resumed. The close-out mutes the
@@ -22,7 +22,7 @@ namespace IntercomServer.Tests;
 public sealed class LiveSessionTests
 {
     [Fact]
-    public void A_session_starts_with_the_model_its_instructions_one_rate_the_voice_the_backend_and_the_greeting()
+    public void A_session_starts_with_the_model_its_instructions_one_rate_the_voice_and_the_backend_and_no_input()
     {
         var start = LiveSession.StartMessage(
             new LiveSessionOptions(
@@ -32,8 +32,7 @@ public sealed class LiveSessionTests
                 "marin",
                 "gpt-6-luna",
                 "Voer de taken uit.",
-                [new HostedWebSearch(), new FunctionTool("end_conversation", "Hang up.")],
-                "Greet them."
+                [new HostedWebSearch(), new FunctionTool("end_conversation", "Hang up.")]
             )
         );
 
@@ -62,10 +61,7 @@ public sealed class LiveSessionTests
                               }
                             ]
                           }
-                        },
-                        "input": [
-                          { "type": "message", "role": "developer", "content": [{ "type": "input_text", "text": "Greet them." }] }
-                        ]
+                        }
                       }
                     }
                     """

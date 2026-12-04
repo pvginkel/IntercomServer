@@ -43,11 +43,6 @@ internal sealed class Conversation
         "End the conversation and hang up. Call this when the user says goodbye or no longer needs assistance."
     );
 
-    // Live has the model speak first on a developer message in the session's startup input; it
-    // does not guarantee that it will.
-    private const string Greeting =
-        "The user has just started this conversation from the intercom. Greet them.";
-
     // Buffer this much of the model's audio before playback starts, to ride out the jitter of
     // OpenAI's delivery without starving the device's jitter buffer.
     private const double PrerollSeconds = 0.15;
@@ -722,8 +717,7 @@ internal sealed class Conversation
             configuration.Voice,
             configuration.BackendModel,
             values.FillIn(configuration.BackendInstructions),
-            tools,
-            Greeting
+            tools
         );
 
     /// <summary>

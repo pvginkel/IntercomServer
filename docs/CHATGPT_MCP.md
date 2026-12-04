@@ -73,8 +73,11 @@ conversation.
 
 The session starts with what Live fixes for its whole life: the Live model, the voice's prompt,
 the audio rate, the voice, and the backend it delegates to, with the backend's model, prompt and
-tools. It also starts with a developer message that asks the model to greet the user; Live does
-not guarantee that it speaks first.
+tools. It starts with no input, so the model does not speak first: she never greets, and the
+caller speaks first. A greeting on the device's echo canceller, fresh at the call's start, talked
+over the caller's opening command and cost it. A call in which the caller says nothing stays
+silent: the server has no idle timeout, so it runs until the device's short press, or until OpenAI
+ends the session or the connection drops, which frees the device.
 
 ### The microphone
 
