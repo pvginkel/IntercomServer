@@ -16,9 +16,10 @@ ToiletAutomation devices' `toilet_automation` by default. Under each prefix it s
 the prefix it found the device under. A device is known by its id alone, so an id names one device
 across every prefix.
 
-- **`configuration`**, retained, holds the device's UDP `endpoint` (`ip:port`) and its
+- **`configuration`**, retained, holds the device's UDP `endpoint` (`ip:port`), its
   `audio_formats`: `in` for its microphone and `out` for what it plays, each a channel layout,
-  sample rate and bit rate.
+  sample rate and bit rate, and its `capabilities`, a list of what it can do
+  ([below](#intercoms-and-the-doorbell)).
 - **`state`** holds `online`, and `enabled` for an intercom. A device whose state has no `enabled`
   is not enabled.
 - An empty `configuration` or `state` removes the device.
@@ -36,22 +37,33 @@ connect, and `offline` at a clean stop or, by its MQTT last will, once the broke
 connection. It publishes its settings, retained, on `intercom/server/state`, a JSON object,
 `{"occasional_loudness": <LUFS>}`, at each connect and each change.
 
-## The microphone
+## Intercoms and the doorbell
 
-A device that advertises an `audio_formats.in`, in any format, has a microphone; one that
-advertises none, or has no configuration, has none. A device without a microphone takes no part
-in a call or a ChatGPT conversation: a call request does not ring it, and its click and long click
-do nothing but log `Device <id> has no microphone, so its <action> does nothing`.
+A configuration's `capabilities` decide the device's calls, its button and the doorbell. The
+server reads two values, and ignores any other:
 
-A device **can take a call** when it is online, enabled and has a microphone. A call request
-rings the other devices that can take a call and are not in a ChatGPT conversation.
+- **`intercom`**: the device is an intercom, which takes part in calls and ChatGPT
+  conversations.
+- **`pa`**: the device plays the doorbell.
 
-## The doorbell
+The list decides alone, an empty one included: a device that does not list `intercom` is no
+intercom, whatever its microphone. Only a configuration with no `capabilities`, from firmware
+that publishes none, falls back to the microphone: such a device is an intercom when it
+advertises an `audio_formats.in`, in any format. The server logs each configuration it reads,
+the line ending with `capabilities ["intercom","pa"]`, or, with no list, `…, which publishes no
+capabilities, so its microphone decides its calls and the doorbell`.
+
+A device that is no intercom takes no part in a call or a ChatGPT conversation: a call request
+does not ring it, and its click and long click do nothing but log `Device <id> is no intercom,
+so its <action> does nothing`. An intercom's button acts whether it is enabled or not.
+
+An intercom **can take a call** when it is online and enabled. A call request rings the other
+intercoms that can take a call and are not in a ChatGPT conversation.
 
 `intercom/server/set/ring_doorbell` with the payload `true` plays the doorbell on every online
-device that can take a call, one in a ChatGPT conversation included, and on every online device
-that `DOORBELL_EXTRA_DEVICES` names, enabled or not, with a microphone or without. That is how a
-ToiletAutomation device, which has no microphone and no `enabled`, gets the doorbell.
+device that lists `pa`, unless its state reports `enabled` false, and on every device with no
+list that can take a call, one in a ChatGPT conversation included either way. A ToiletAutomation
+device, whose state has no `enabled`, gets it; an intercom switched off does not.
 
 ## What a device is sent
 
@@ -74,9 +86,10 @@ or no endpoint the server can parse, is sent no sound, and the server logs a war
 - **A playback per device.** A sound started on some devices replaces what those devices were
   playing, and nothing else. A ChatGPT reply is a stream of its own, so a doorbell plays beside
   it, both on the device's counter. The ambient sound is a stream of its own too, and pauses
-  while any of the others plays to the device. The occasional sound is one as well, sent only
-  to a device that plays none of the others and takes no part in a call, and it ends as one of
-  them or a call comes to the device ([`occasional-sound.md`](occasional-sound.md)).
+  while any of the others plays to the device or the device takes part in a call. The occasional
+  sound is one as well, sent only to a device that plays none of the others and takes no part in
+  a call, and it ends as one of them or a call comes to the device
+  ([`occasional-sound.md`](occasional-sound.md)).
 
 ## The sounds
 
@@ -96,5 +109,4 @@ table does not allow stops the server at its start, naming the setting.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DEVICES_TOPIC_PREFIXES` | `intercom/client,toilet_automation` | The topic prefixes devices publish under, comma-separated, each entry trimmed. Each is one or more topic levels separated by `/`, none of them empty or holding `+` or `#`. None may lie under another, and none may be, lie under or hold `intercom/server`, the server's own topics. One without `toilet_automation` needs an `AMBIENT_TOPIC_PREFIXES` of its own ([`ambient-sound.md`](ambient-sound.md)). |
-| `DOORBELL_EXTRA_DEVICES` | none | Device ids the doorbell also rings while they are online, comma-separated, each entry trimmed. Each is one topic level: not empty, and holding no `/`, `+` or `#`. |
+| `DEVICES_TOPIC_PREFIXES` | `intercom/client,toilet_automation` | The topic prefixes devices publish under, comma-separated, each entry trimmed. Each is one or more topic levels separated by `/`, none of them empty or holding `+` or `#`. None may lie under another, and none may be, lie under or hold `intercom/server`, the server's own topics. |

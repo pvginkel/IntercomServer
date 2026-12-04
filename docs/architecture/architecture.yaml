@@ -5,11 +5,12 @@ producer: intercom-server
 # MQTT-driven: it subscribes to the intercom/server topics and to the device
 # topics under each prefix in DEVICES_TOPIC_PREFIXES (intercom/client and
 # toilet_automation by default), and relays/triggers playback on devices,
-# brokering the peer UDP audio. It plays ambient sound on the ToiletAutomation
-# devices, started and stopped by a switch it publishes to Home Assistant
-# through MQTT discovery, and now and then an occasional sound on an idle
-# device of any prefix. Its web host also serves an HTTP API: /api, behind
-# Keycloak bearer tokens, and /updates, the app's update channel.
+# brokering the peer UDP audio. It plays ambient sound on any device that plays
+# audio, intercom or ToiletAutomation, started and stopped by a switch it
+# publishes to Home Assistant through MQTT discovery, and now and then an
+# occasional sound on an idle device of any prefix. Its web host also serves
+# an HTTP API: /api, behind Keycloak bearer tokens, and /updates, the app's
+# update channel.
 #
 # The intercom protocol IS the MQTT topic contract (<prefix>/<id>/...,
 # intercom/server/...), shared verbatim with the intercom and ToiletAutomation
@@ -30,8 +31,8 @@ applicationComponents:
     summary: >-
       .NET service that orchestrates the home audio intercom: it subscribes to
       the intercom MQTT topics, relays call events, triggers playback on the
-      intercom and ToiletAutomation devices, plays ambient sound on the
-      ToiletAutomation devices, switched from Home Assistant, and plays an
+      intercom and ToiletAutomation devices, plays ambient sound on any of
+      them that plays audio, switched from Home Assistant, and plays an
       occasional sound now and then on an idle device.
     introduced: 2025-02-17
     lifecycle: active
@@ -115,7 +116,7 @@ relations:
     boundBy: "env:MQTT_HOST"
 
   # Home Assistant MQTT integration: publishes HA discovery entities (each
-  # ToiletAutomation device's ambient switch and track sensor); topic convention
+  # device's ambient switch and track sensor); topic convention
   # hardcoded → no boundBy.
   - id: rel:intercom-server-ha-mqtt
     source: app:intercom-server,c313fb20-b8df-4f6c-be1b-23af65e26705

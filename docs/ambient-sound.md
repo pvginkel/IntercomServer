@@ -1,9 +1,9 @@
 # Ambient sound
 
-The server plays ambient sound on the devices under `AMBIENT_TOPIC_PREFIXES`, the
-ToiletAutomation devices by default: one track at a time on each, levelled, faded in, looped and
-faded out. Home Assistant starts and stops it through a switch the server publishes on each
-device's own page, and the device routes of the API do the same. The tracks are the ones the
+The server plays ambient sound on any device that advertises an `audio_formats.out`, an
+intercom as much as a ToiletAutomation device: one track at a time on each, levelled, faded in,
+looped and faded out. Home Assistant starts and stops it through a switch the server publishes
+on each device's own page, and the device routes of the API do the same. The tracks are the ones the
 server keeps under `<DATA_DIR>/ambient`, in [`web-host.md`](web-host.md); a track set to
 Occasional is played once now and then instead, in [`occasional-sound.md`](occasional-sound.md).
 How the server finds a device, and the packets and counter every sound reaches it in, are in
@@ -13,13 +13,12 @@ How the server finds a device, and the packets and counter every sound reaches i
 
 A device has one ambient playback at most, kept by its device id.
 
-- **The start** needs a device under a prefix of `AMBIENT_TOPIC_PREFIXES` that is online and
-  advertises an endpoint the server can parse and an `audio_formats.out` of mono 16-bit PCM at 8
-  to 192 kHz. A start that names a track plays it, whatever its state. One that names none
-  plays a track set to Ambient, picked at random, skipping the track the device's latest
-  playback played unless it is the only Ambient one. The server remembers that track in memory
-  alone, so a restart forgets it. The pick and the open run under the track store's lock, so the
-  track picked is the one played.
+- **The start** needs a device that is online and advertises an endpoint the server can parse
+  and an `audio_formats.out` of mono 16-bit PCM at 8 to 192 kHz. A start that names a track
+  plays it, whatever its state. One that names none plays a track set to Ambient, picked at
+  random, skipping the track the device's latest playback played unless it is the only Ambient
+  one. The server remembers that track in memory alone, so a restart forgets it. The pick and
+  the open run under the track store's lock, so the track picked is the one played.
 - **The decode.** One FFmpeg run decodes the whole track into memory, mixed down to mono and
   resampled to the device's rate at 16-bit, and measures it with FFmpeg's EBU R128 meter. The
   playback plays that copy, so a track renamed, set to another state or deleted meanwhile plays
@@ -63,11 +62,20 @@ playback, whose sound begins once the old one has ended.
 ## The pause
 
 The server's other sounds pause the ambient sound: the doorbell, the ring, the rejected tone,
-and a ChatGPT conversation, from its start to its end, between the replies too. While any of
-them plays to the device, the ambient stream sends nothing. It pauses where it is, with no
-fade-out, and what it had already sent ahead plays before that sound. Once the last of them has
-ended, it resumes from the same point of the track as it starts: with the fade-in, and a lead
-topped up to the prebuffer, counting what the device still holds of the other sound.
+and a ChatGPT conversation, from the start of its session with OpenAI to its end, between the
+replies too. A call pauses it on each device that takes part in it:
+
+- the caller and each device it rings, from the ring;
+- each device in the call, until it leaves the call or the call ends; a rung device the answer
+  leaves out resumes at the answer;
+- the caller of a rejected call, until its rejected tone begins, which then holds the pause.
+
+While any of them holds, the ambient stream sends nothing, and the server logs `Another sound
+plays on device <device_id>, or it takes part in a call, so its ambient sound pauses`. It
+pauses where it is, with no fade-out, and what it had already sent ahead plays out first. Once
+the last of them has ended, it resumes from the same point of the track as it starts: with the
+fade-in, and a lead topped up to the prebuffer, counting what the device still holds of the
+other sound.
 
 A stop during the pause ends the playback with nothing more sent, and a pause during the
 fade-out ends it at once. The switch stays on through a pause.
@@ -78,10 +86,10 @@ plays or is refused ([`occasional-sound.md`](occasional-sound.md)).
 
 ## The Home Assistant switch
 
-For each device under a prefix of `AMBIENT_TOPIC_PREFIXES` whose configuration carries a
-`unique_id`, the server publishes, through Home Assistant's MQTT discovery, a switch "Ambient
-sound" and a sensor "Ambient track", which holds the name of the track playing and is empty when
-none is. Their `device.identifiers` is that `unique_id`, the identifier the firmware gives its
+For each device whose configuration advertises an `audio_formats.out`, in any format, and
+carries a `unique_id`, the server publishes, through Home Assistant's MQTT discovery, a switch
+"Ambient sound" and a sensor "Ambient track", which holds the name of the track playing and is
+empty when none is. Their `device.identifiers` is that `unique_id`, the identifier the firmware gives its
 own device, so both show on the device's own page, and Home Assistant names each from the
 device's name and its own. A device whose configuration has no `unique_id` gets no switch, and
 the server logs a warning.
@@ -99,8 +107,11 @@ the server logs a warning.
   its start, as each device's retained configuration arrives, every switch is published off: a
   restart resumes no playback. The state goes out again as a playback's sound begins and as the
   playback ends, whatever started or stopped it, and as a start from the switch is refused, so a
-  refused `ON` reads off. The publications go out one at a time, each with what holds when it
-  goes, so the last one out holds what holds now.
+  refused `ON` reads off. A configuration that advertises no `out`, or has no `unique_id`,
+  empties the two discovery configs and the state instead, retained, logging `Removing the
+  ambient switch of device <device_id>`, so a device that loses its `out` loses its switch. The
+  publications go out one at a time, each with what holds when it goes, so the last one out
+  holds what holds now.
 - **The commands.** `ON` starts a playback of a track picked at random, and `OFF` stops it,
   neither holding up the server's other messages. A retained command, one the broker kept from
   before the server subscribed, is ignored, so a stale `ON` cannot start sound after a restart.
@@ -134,8 +145,8 @@ The errors, each a problem whose `detail` says which:
 
 - **400**: a start whose body is not a JSON object with an optional `track`.
 - **404**: no device has the id; no track has the name a start gives.
-- **409**: a start the player refuses: a device that is not under `AMBIENT_TOPIC_PREFIXES`, is
-  offline, or advertises no endpoint or format the server can send to; no track set to Ambient; a
+- **409**: a start the player refuses: a device that is offline, or advertises no endpoint or
+  format the server can send to; no track set to Ambient; a
   track FFmpeg cannot decode, the `detail` naming FFmpeg's error, or one that decodes to no
   audio; a start a stop abandoned.
 
@@ -150,7 +161,6 @@ server at its start, naming the setting.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AMBIENT_TOPIC_PREFIXES` | `toilet_automation` | The topic prefixes whose devices get the ambient sound and the switch, comma-separated, each entry trimmed. Each must be one of `DEVICES_TOPIC_PREFIXES`, so a `DEVICES_TOPIC_PREFIXES` without `toilet_automation` needs this set too. |
 | `AMBIENT_LOUDNESS_LUFS` | `-20` | The integrated loudness, in LUFS, every track is levelled to. |
 | `AMBIENT_FADE_MS` | `500` | How long, in whole milliseconds, a playback fades in at its start and at each resume, and out at its stop: 0 or more, 0 for no fade. |
 | `AMBIENT_PREBUFFER_MS` | `500` | How far, in whole milliseconds, the stream runs ahead of real time: 0 or more, 0 for none. |

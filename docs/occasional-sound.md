@@ -26,13 +26,12 @@ it shows in Home Assistant or in `GET /api/devices`, whose `track` is the ambien
   one has played, a new round starts, whose first is not the last one played unless it is the
   only Occasional track. The round is kept in memory alone, so a restart starts a new one.
 - **The speaker** is drawn at random among the idle speakers. A speaker is a device the server
-  knows under `DEVICES_TOPIC_PREFIXES` ([`devices.md`](devices.md)), under
-  `AMBIENT_TOPIC_PREFIXES` or not and an intercom that is not `enabled` among them, that is
-  online, advertises an endpoint the server can parse and an `audio_formats.out` of mono 16-bit
-  PCM at 8 to 192 kHz, and is not named in `OCCASIONAL_EXCLUDED_DEVICES`, which a trigger that
-  names the device overrides. With no speaker idle,
-  the moment is skipped, logging `No speaker is idle, so this moment plays no occasional sound`,
-  and the track keeps its turn.
+  knows under `DEVICES_TOPIC_PREFIXES` ([`devices.md`](devices.md)), whatever its
+  `capabilities` and an intercom that is not `enabled` among them, that is online, advertises
+  an endpoint the server can parse and an `audio_formats.out` of mono 16-bit PCM at 8 to
+  192 kHz, and is not named in `OCCASIONAL_EXCLUDED_DEVICES`, which a trigger that names the
+  device overrides. With no speaker idle, the moment is skipped, logging `No speaker is idle,
+  so this moment plays no occasional sound`, and the track keeps its turn.
 - **The turn.** Once its speaker is drawn, the track has had its turn in the round, whatever then
   becomes of its sound.
 

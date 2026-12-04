@@ -6,15 +6,18 @@ give that assistant extra abilities by plugging in **MCP servers**.
 ## How a user starts a conversation
 
 - **Long‑press** the button on a device that is idle (not in a call, not ringing,
-  not being dialed) → the device starts a ChatGPT voice conversation. Only a device
-  with a microphone can: one that advertises an `audio_formats.in` (see
-  [`devices.md`](devices.md)). The button of a device without one does nothing.
+  not being dialed) → the device starts a ChatGPT voice conversation. Only an intercom
+  can: one that lists `intercom` in its `capabilities`, or, publishing none, advertises an
+  `audio_formats.in` (see [`devices.md`](devices.md#intercoms-and-the-doorbell)). The button of
+  a device that is no intercom does nothing. The conversation also needs the device's
+  `audio_formats.in` and `out` in mono 16-bit PCM at 8 to 192 kHz: without them the server logs
+  a warning and starts none.
 - **Short‑press** that same device's button to end it, or say *"goodbye"*: the assistant then
   hangs up through its `end_conversation` tool (see *Tools* below).
 - Conversations are **per device and concurrent**: several devices can talk to ChatGPT
   at the same time, and other devices can still call each other. The only restriction is
   that a device which is in a conversation is **not rung** by incoming calls until it
-  hangs up (the doorbell still sounds on it).
+  hangs up (a conversation keeps no doorbell from it).
 
 ## Enabling the feature
 
@@ -115,7 +118,8 @@ The model's audio arrives in real time, the silence between replies included, an
 device with 150 ms buffered ahead, to ride out the jitter of OpenAI's delivery. When the user talks
 over a reply, Live stops its own speech, and the reply stops at the device that much later. The
 moment the live phase ends, what is buffered is dropped and the device is sent nothing more. The
-device's ambient sound pauses for the whole conversation ([`ambient-sound.md`](ambient-sound.md)).
+device's ambient sound pauses from the session's start to the conversation's end
+([`ambient-sound.md`](ambient-sound.md)).
 
 ## The voice and the backend
 

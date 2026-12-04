@@ -233,7 +233,10 @@ A healthy start reads, within about ten seconds of the container starting:
 4. `ChatGPT enabled; devices will stream audio to <AUDIO_HOST>:5004`;
 5. `Received state for device 0x…` and `Received configuration for device 0x…`, one for each device:
    the broker's retained messages, and the only proof of the MQTT connection, which succeeds
-   silently;
+   silently. Each configuration line ends with what decides the device's calls and doorbell:
+   `capabilities ["intercom","pa"]`, the list it publishes, or `…, which publishes no
+   capabilities, so its microphone decides its calls and the doorbell`. The filter cuts each line
+   at 110 characters, before that end: drop its `[:110]` to read it;
 6. `Registered <N> MCP tool(s) across 6 server(s)`, `<N>` varying with the MCP servers.
 
 A failure is any of: a line of the six missing; `Initial MQTT connection failed`; `MQTT connection
