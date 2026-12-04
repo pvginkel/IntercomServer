@@ -6,10 +6,11 @@ namespace IntercomServer.Tests;
 
 /// <summary>
 /// The ChatGPT bridge's number settings are read once, at the start, as numbers of the invariant
-/// culture: a value that is not one stops the start, rather than running on the default. The mic
-/// gate's times must not be negative, which a server with ChatGPT on checks at its start, and the
-/// gate opens at an RMS of 500 held for 60 ms and closes after 500 ms below it by default. The
-/// voice runs on gpt-live-1.1 and delegates to gpt-6-luna unless the settings name other models.
+/// culture: a value that is not one stops the start, naming the setting, rather than running on the
+/// default. The mic gate's times must not be negative, which a server with ChatGPT on checks at its
+/// start, and the gate opens at an RMS of 500 held for 60 ms and closes after 500 ms below it by
+/// default. The voice runs on gpt-live-1.1 and delegates to gpt-6-luna unless the settings name
+/// other models.
 /// The backend's prompt is read from its own file, and both prompts have their placeholders filled
 /// in per conversation.
 /// </summary>
@@ -164,10 +165,12 @@ public sealed class ChatGptSettingsTests
     [InlineData("CHATGPT_MIC_GATE_ATTACK_MS", "60.5")]
     [InlineData("CHATGPT_MIC_GATE_HOLD_MS", "four seconds")]
     [InlineData("CHATGPT_MIC_GATE_PREROLL_MS", "80ms")]
-    public async Task A_number_setting_that_does_not_parse_stops_the_start(string setting, string value)
+    public async Task A_number_setting_that_does_not_parse_stops_the_start_naming_it(string setting, string value)
     {
-        await Assert.ThrowsAsync<FormatException>(() =>
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ServerHarness.StartAsync(new Dictionary<string, string?> { [setting] = value })
         );
+
+        Assert.StartsWith($"{setting} ", error.Message);
     }
 }

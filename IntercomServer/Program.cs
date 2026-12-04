@@ -58,6 +58,27 @@ internal partial class Program
                 ? seconds
                 : throw new InvalidOperationException($"{setting} must be a whole number of seconds, not '{value}'.");
 
+        static int WholeMilliseconds(string setting, string value) =>
+            int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var milliseconds)
+                ? milliseconds
+                : throw new InvalidOperationException($"{setting} must be a whole number of milliseconds, not '{value}'.");
+
+        static long Bytes(string setting, string value) =>
+            long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var bytes)
+                ? bytes
+                : throw new InvalidOperationException($"{setting} must be a whole number of bytes, not '{value}'.");
+
+        // Port 0 binds whichever port is free.
+        static int Port(string setting, string value) =>
+            int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port <= 65535
+                ? port
+                : throw new InvalidOperationException($"{setting} must be a port from 0 to 65535, not '{value}'.");
+
+        static double Number(string setting, string value) =>
+            double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+                ? number
+                : throw new InvalidOperationException($"{setting} must be a number, such as 0.5, not '{value}'.");
+
         static double Lufs(string setting, string value) =>
             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var loudness)
                 ? loudness
@@ -74,7 +95,7 @@ internal partial class Program
         var webHostConfiguration = new WebHostConfiguration
         {
             Port = env("HTTP_PORT") is { Length: > 0 } httpPort
-                ? int.Parse(httpPort)
+                ? Port("HTTP_PORT", httpPort)
                 : new WebHostConfiguration().Port,
         };
 
@@ -97,10 +118,10 @@ internal partial class Program
         var trackConfiguration = new TrackConfiguration
         {
             MaxDuration = env("TRACK_MAX_SECONDS") is { Length: > 0 } maxSeconds
-                ? TimeSpan.FromSeconds(int.Parse(maxSeconds, CultureInfo.InvariantCulture))
+                ? TimeSpan.FromSeconds(WholeSeconds("TRACK_MAX_SECONDS", maxSeconds))
                 : new TrackConfiguration().MaxDuration,
             MaxBytes = env("TRACK_MAX_BYTES") is { Length: > 0 } maxBytes
-                ? long.Parse(maxBytes, CultureInfo.InvariantCulture)
+                ? Bytes("TRACK_MAX_BYTES", maxBytes)
                 : new TrackConfiguration().MaxBytes,
         };
         trackConfiguration.Validate();
@@ -157,7 +178,7 @@ internal partial class Program
                     new ServerConfiguration
                     {
                         Host = env("MQTT_HOST"),
-                        Port = string.IsNullOrEmpty(env("MQTT_PORT")) ? null : int.Parse(env("MQTT_PORT")!),
+                        Port = env("MQTT_PORT") is { Length: > 0 } mqttPort ? Port("MQTT_PORT", mqttPort) : null,
                         Username = env("MQTT_USERNAME"),
                         Password = env("MQTT_PASSWORD")
                     }
@@ -176,16 +197,16 @@ internal partial class Program
                         ? ambientPrefixes.Split(',', StringSplitOptions.TrimEntries)
                         : new AmbientConfiguration().TopicPrefixes,
                     Loudness = env("AMBIENT_LOUDNESS_LUFS") is { Length: > 0 } loudness
-                        ? double.Parse(loudness, NumberStyles.Float, CultureInfo.InvariantCulture)
+                        ? Lufs("AMBIENT_LOUDNESS_LUFS", loudness)
                         : new AmbientConfiguration().Loudness,
                     Fade = env("AMBIENT_FADE_MS") is { Length: > 0 } fadeMs
-                        ? TimeSpan.FromMilliseconds(int.Parse(fadeMs, CultureInfo.InvariantCulture))
+                        ? TimeSpan.FromMilliseconds(WholeMilliseconds("AMBIENT_FADE_MS", fadeMs))
                         : new AmbientConfiguration().Fade,
                     Prebuffer = env("AMBIENT_PREBUFFER_MS") is { Length: > 0 } prebufferMs
-                        ? TimeSpan.FromMilliseconds(int.Parse(prebufferMs, CultureInfo.InvariantCulture))
+                        ? TimeSpan.FromMilliseconds(WholeMilliseconds("AMBIENT_PREBUFFER_MS", prebufferMs))
                         : new AmbientConfiguration().Prebuffer,
                     Cap = env("AMBIENT_CAP_SECONDS") is { Length: > 0 } capSeconds
-                        ? TimeSpan.FromSeconds(int.Parse(capSeconds, CultureInfo.InvariantCulture))
+                        ? TimeSpan.FromSeconds(WholeSeconds("AMBIENT_CAP_SECONDS", capSeconds))
                         : new AmbientConfiguration().Cap,
                 };
                 ambientConfiguration.Validate(devicesConfiguration);
@@ -246,7 +267,7 @@ internal partial class Program
                         // Required when the feature is enabled; ChatGptConfiguration.Validate enforces it.
                         CloseOutPrompt = ResolveFileOrDefault("CHATGPT_CLOSE_OUT_PROMPT_FILE", ""),
                         CloseOutTimeoutSeconds = env("CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS") is { Length: > 0 } closeOutTimeout
-                            ? int.Parse(closeOutTimeout, CultureInfo.InvariantCulture)
+                            ? WholeSeconds("CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS", closeOutTimeout)
                             : new ChatGptConfiguration().CloseOutTimeoutSeconds,
                         McpConfigFile = env("MCP_CONFIG_FILE") is { Length: > 0 } mcpFile
                             ? mcpFile
@@ -254,25 +275,25 @@ internal partial class Program
                         DataDirectory = dataConfiguration.Directory,
                         DebugAudioDirectory = env("CHATGPT_DEBUG_AUDIO_DIR"),
                         MicGateThreshold = env("CHATGPT_MIC_GATE_THRESHOLD") is { Length: > 0 } micGate
-                            ? double.Parse(micGate, NumberStyles.Float, CultureInfo.InvariantCulture)
+                            ? Number("CHATGPT_MIC_GATE_THRESHOLD", micGate)
                             : new ChatGptConfiguration().MicGateThreshold,
                         MicGateAttackMs = env("CHATGPT_MIC_GATE_ATTACK_MS") is { Length: > 0 } micAttack
-                            ? int.Parse(micAttack, CultureInfo.InvariantCulture)
+                            ? WholeMilliseconds("CHATGPT_MIC_GATE_ATTACK_MS", micAttack)
                             : new ChatGptConfiguration().MicGateAttackMs,
                         MicGateHoldMs = env("CHATGPT_MIC_GATE_HOLD_MS") is { Length: > 0 } micHold
-                            ? int.Parse(micHold, CultureInfo.InvariantCulture)
+                            ? WholeMilliseconds("CHATGPT_MIC_GATE_HOLD_MS", micHold)
                             : new ChatGptConfiguration().MicGateHoldMs,
                         MicGatePrerollMs = env("CHATGPT_MIC_GATE_PREROLL_MS") is { Length: > 0 } micPreroll
-                            ? int.Parse(micPreroll, CultureInfo.InvariantCulture)
+                            ? WholeMilliseconds("CHATGPT_MIC_GATE_PREROLL_MS", micPreroll)
                             : new ChatGptConfiguration().MicGatePrerollMs,
                     })
                 );
                 services.AddSingleton(
                     new AudioServerConfiguration
                     {
-                        Port = string.IsNullOrEmpty(env("AUDIO_PORT"))
-                            ? 5004
-                            : int.Parse(env("AUDIO_PORT")!),
+                        Port = env("AUDIO_PORT") is { Length: > 0 } audioPort
+                            ? Port("AUDIO_PORT", audioPort)
+                            : 5004,
                         Host = env("AUDIO_HOST"),
                     }
                 );
