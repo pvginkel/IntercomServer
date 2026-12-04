@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using IntercomServer.Tests.Harness;
 using IntercomServer.Utils.Audio;
 using Microsoft.Extensions.DependencyInjection;
@@ -252,6 +253,28 @@ public sealed class DecodingTests
         Assert.InRange(measured.Loudness, ToneLoudness - 3.5, ToneLoudness - 2.5);
     }
 
+    // FFmpeg 5.1, Debian 12's, which the image and the Jenkins Test stage run, parses the meter's
+    // graph once ahead of the run and frees it, and that meter, which reads nothing, logs a summary
+    // of silence first. The script logs it as FFmpeg 5.1 does, then runs the FFmpeg on the PATH,
+    // so the suite meets it whichever FFmpeg that is.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task A_recording_measures_at_the_summary_of_the_meter_that_read_it_whatever_summary_FFmpeg_logs_first()
+    {
+        using var ffmpeg = new EmptySummaryFfmpeg();
+        var format = new AudioFormat(AudioChannelLayout.Mono, 16000, 16);
+
+        var measured = await ffmpeg.Decoder.DecodeMeasuredAsync(
+            "a recording",
+            new MemoryStream(await Tracks.RecordingAsync("wav", RecordingLength)),
+            format,
+            TestContext.Current.CancellationToken
+        );
+
+        AssertMeasures(measured);
+        Assert.InRange(measured.Loudness, ToneLoudness - 0.5, ToneLoudness + 0.5);
+    }
+
     [Fact]
     public async Task Silence_measures_at_the_meters_floor_with_a_peak_of_minus_infinity()
     {
@@ -392,6 +415,49 @@ public sealed class DecodingTests
     /// The FFmpeg on the PATH under a name of its own, which Linux names its processes by, so a
     /// test finds the FFmpeg its decoder started among those other tests run meanwhile.
     /// </summary>
+    /// <summary>
+    /// The FFmpeg on the PATH, run by a script that first logs, as FFmpeg 5.1 does for the graph
+    /// it parses ahead of a run, the summary of an EBU R128 meter that has read nothing.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    private sealed class EmptySummaryFfmpeg : IDisposable
+    {
+        private readonly string _directory = Path.Combine(
+            Path.GetTempPath(),
+            $"intercom-server-tests-{Guid.NewGuid():N}"
+        );
+
+        public EmptySummaryFfmpeg()
+        {
+            var onPath = Environment
+                .GetEnvironmentVariable("PATH")!
+                .Split(Path.PathSeparator)
+                .Select(directory => Path.Combine(directory, "ffmpeg"))
+                .First(File.Exists);
+            Directory.CreateDirectory(_directory);
+            var path = Path.Combine(_directory, "ffmpeg");
+            File.WriteAllText(
+                path,
+                $"""
+                #!/bin/sh
+                printf '%s\n' '[Parsed_ebur128_3 @ 0x5581c0a1b2c0] [info] Summary:' '' \
+                    '  Integrated loudness:' '    I:         -70.0 LUFS' '    Threshold:   0.0 LUFS' '' \
+                    '  Loudness range:' '    LRA:         0.0 LU' '    Threshold:   0.0 LUFS' \
+                    '    LRA low:     0.0 LUFS' '    LRA high:    0.0 LUFS' '' \
+                    '  Sample peak:' '    Peak:       -inf dBFS' >&2
+                exec '{onPath}' "$@"
+
+                """
+            );
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Decoder = new AudioDecoder(path);
+        }
+
+        public AudioDecoder Decoder { get; }
+
+        public void Dispose() => Directory.Delete(_directory, recursive: true);
+    }
+
     private sealed class NamedFfmpeg : IDisposable
     {
         private readonly string _directory = Path.Combine(

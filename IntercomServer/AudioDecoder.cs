@@ -99,8 +99,11 @@ internal partial class AudioDecoder(string executable)
             cancellationToken
         );
 
+        // The meter logs its summary as it is freed. FFmpeg 5.1 also parses a -filter_complex graph
+        // once, ahead of the run, to learn its inputs and outputs, and frees it, so a meter that
+        // has read nothing logs a summary first; the run's own meter is freed at its end, last.
         var summary =
-            log.SingleOrDefault(message =>
+            log.LastOrDefault(message =>
                 message.Context.StartsWith("[Parsed_ebur128_", StringComparison.Ordinal)
                 && message.Text.StartsWith("Summary:", StringComparison.Ordinal)
             )
