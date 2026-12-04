@@ -17,6 +17,7 @@ internal class Server(
     PlaybackManager playbackManager,
     AmbientPlayer ambientPlayer,
     AmbientSwitch ambientSwitch,
+    OccasionalPlayer occasionalPlayer,
     ServerLock serverLock
 ) : IAsyncDisposable
 {
@@ -35,6 +36,15 @@ internal class Server(
 
     // The topic of a switch's command, under intercom/server/.
     private static readonly Regex AmbientCommandRe = new("^devices/(?<device>[^/]+)/set/ambient$", RegexOptions.Compiled);
+
+    /// <summary>Where a trigger of the occasional sound on one device comes, by its id.</summary>
+    public const string OccasionalTriggerFilter = "intercom/server/devices/+/set/play_occasional_sound";
+
+    // The topic of a trigger of the occasional sound on one device, under intercom/server/.
+    private static readonly Regex OccasionalTriggerRe = new(
+        "^devices/(?<device>[^/]+)/set/play_occasional_sound$",
+        RegexOptions.Compiled
+    );
 
     // What the server reads under each device's prefix, in the order it subscribes to them.
     private static readonly string[] DeviceTopics = ["state", "ready", "configuration", "set/action"];
@@ -137,6 +147,7 @@ internal class Server(
         // successful connect.
         await client.SubscribeAsync("intercom/server/set/+", cancellationToken: cancellationToken);
         await client.SubscribeAsync(AmbientSwitch.CommandFilter, cancellationToken: cancellationToken);
+        await client.SubscribeAsync(OccasionalTriggerFilter, cancellationToken: cancellationToken);
         foreach (var prefix in devicesConfiguration.TopicPrefixes)
         {
             foreach (var topic in DeviceTopics)
@@ -281,6 +292,12 @@ internal class Server(
             return;
         }
 
+        if (OccasionalTriggerRe.Match(topic) is { Success: true } occasionalTrigger)
+        {
+            TriggerOccasional(occasionalTrigger.Groups["device"].Value, message);
+            return;
+        }
+
         switch (topic)
         {
             case "set/ring_doorbell":
@@ -301,10 +318,36 @@ internal class Server(
                 state.IsAutoAccept = message.ConvertPayloadToString() == "true";
                 break;
 
+            case "set/play_occasional_sound":
+                TriggerOccasional(null, message);
+                break;
+
             default:
                 Logger.Debug("Ignoring message for server on topic {Topic}", topic);
                 break;
         }
+    }
+
+    // A trigger of the occasional sound, on the device named or, with none, on a speaker drawn.
+    // A retained one would play again each time the server subscribes, at any hour, so it is
+    // ignored, as a retained ambient command is.
+    private void TriggerOccasional(string? deviceId, MqttApplicationMessage message)
+    {
+        var payload = message.ConvertPayloadToString();
+
+        if (message.Retain)
+        {
+            Logger.Information("Ignoring the retained trigger {Payload} on {Topic}", payload, message.Topic);
+            return;
+        }
+
+        if (payload != "true")
+        {
+            Logger.Warning("Ignoring the trigger {Payload} on {Topic}, which is not true", payload, message.Topic);
+            return;
+        }
+
+        occasionalPlayer.Trigger(deviceId);
     }
 
     private async Task HandleClientMessage(

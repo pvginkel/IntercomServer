@@ -56,6 +56,34 @@ internal static class OccasionalSounds
 
     public static string TimeOfDay(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The settings of a player whose window lies as <paramref name="window"/> says and whose wait
+    /// is an hour, so that only a trigger meets a moment while a test runs.
+    /// </summary>
+    public static async Task<Dictionary<string, string?>> TriggeredSettingsAsync(OccasionalWindow window = OccasionalWindow.Holding)
+    {
+        var settings = await SettingsAsync(window);
+        settings["OCCASIONAL_WAIT_MIN_SECONDS"] = "3600";
+        settings["OCCASIONAL_WAIT_MAX_SECONDS"] = "3600";
+        return settings;
+    }
+
+    /// <summary>
+    /// Where a trigger of the occasional sound comes: with no device, on a speaker drawn; with
+    /// <paramref name="deviceId"/>, on that device. Written out, as IntercomTestWeb publishes them.
+    /// </summary>
+    public static string TriggerTopic(string? deviceId = null) =>
+        deviceId == null
+            ? "intercom/server/set/play_occasional_sound"
+            : $"intercom/server/devices/{deviceId}/set/play_occasional_sound";
+
+    /// <summary>
+    /// Triggers the occasional sound as IntercomTestWeb's buttons do: on a speaker drawn, or on
+    /// <paramref name="deviceId"/>.
+    /// </summary>
+    public static Task TriggerOccasionalAsync(this ServerHarness harness, string? deviceId = null) =>
+        harness.PublishAsync(TriggerTopic(deviceId), "true");
+
     /// <summary>Sets the track <paramref name="name"/> to Occasional.</summary>
     public static async Task SetOccasionalAsync(this ServerHarness harness, string name)
     {

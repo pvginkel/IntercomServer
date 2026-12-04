@@ -16,8 +16,8 @@ namespace IntercomServer.Tests;
 /// the device still holds what was sent before tops it up to the prebuffer, and so does one that
 /// resumes after another sound paused it, counting what the device still holds of that sound. An
 /// occasional sound goes in real time, one at a time for the whole house, each after a wait drawn
-/// from the end of the one before. The class runs alone, after the suite's other tests, so their
-/// servers do not stretch it too.
+/// from the end of the one before, a triggered sound's included, which a trigger cuts short. The
+/// class runs alone, after the suite's other tests, so their servers do not stretch it too.
 /// </summary>
 [Collection(nameof(PacingTests))]
 public sealed class PacingTests
@@ -403,6 +403,33 @@ public sealed class PacingTests
             gaps.Add(sound[0].ArrivedAfter(before[^1]));
             before = sound;
         }
+    }
+
+    [Fact]
+    public async Task A_trigger_cuts_the_wait_short_and_the_next_wait_runs_from_the_end_of_its_sound()
+    {
+        var settings = await OccasionalSounds.SettingsAsync();
+        settings["OCCASIONAL_WAIT_MIN_SECONDS"] = "3";
+        settings["OCCASIONAL_WAIT_MAX_SECONDS"] = "3";
+        await using var harness = await ServerHarness.StartAsync(settings);
+        var intercom = await harness.AddDeviceAsync("0x0a0001");
+        await intercom.ComeOnlineAsync();
+        await harness.UploadAsync("Chime", await Tracks.WhiteNoiseAsync("wav", TimeSpan.FromSeconds(0.3)));
+
+        await harness.SetOccasionalAsync("Chime");
+        var waited = await OccasionalSounds.NextSoundAsync(intercom);
+        // Half a second after its end, a sixth into the wait that follows it.
+        await harness.TriggerOccasionalAsync();
+        var triggered = await OccasionalSounds.NextSoundAsync(intercom);
+        var next = await OccasionalSounds.NextSoundAsync(intercom);
+
+        Assert.InRange(triggered[0].ArrivedAfter(waited[^1]), TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        // A whole wait from the triggered sound's last chunk, the decode within it, as after any moment.
+        Assert.InRange(
+            next[0].ArrivedAfter(triggered[^1]),
+            TimeSpan.FromSeconds(3) - TimeSpan.FromMilliseconds(20),
+            TimeSpan.FromSeconds(3.5)
+        );
     }
 
     // The sounds whose first packet arrives at the device within `during`, each its packets until

@@ -12,18 +12,21 @@ namespace IntercomServer;
 /// ones: one sound at a time for the whole house. It waits a time drawn between the shortest and
 /// the longest wait, then meets a moment, and draws the next wait once that moment is over. At a
 /// moment inside the window, with an Occasional track, it plays the next track of its round on an
-/// idle speaker, and skips the moment when no speaker is idle. A round is the Occasional tracks
-/// not yet played in it, read from the store at each moment; once every one has played, a new
-/// round starts, whose first is not the last one played unless it is the only one. The round is
-/// held in memory only. A speaker is a device the server knows, online, advertising an endpoint
-/// and a format the server can send, and not excluded; it is idle with no ambient playback, no
-/// sound <see cref="AudioSender.Interrupt"/> marked, no ChatGPT conversation, and not calling,
-/// ringing or in a call. The sound is the track decoded into the speaker's format and levelled as
-/// the ambient sound is, sent once in real time, each chunk to the endpoint the device advertises
-/// now; it ends early once the device is offline or removed, advertises no endpoint or another
-/// format, or the server stops, whose shutdown waits for it. It gives way: it ends, not to resume,
-/// with nothing more sent, once its speaker is idle no more, and at once at an ambient start on
-/// its speaker, refused or not. Its track has had its turn in the round all the same.
+/// idle speaker, and skips the moment when no speaker is idle. A <see cref="Trigger"/> cuts the
+/// wait short and meets a moment now, whatever the window, on a speaker drawn or on the device it
+/// names, excluded or not; one that comes while a moment is under way plays nothing. A round is
+/// the Occasional tracks not yet played in it, read from the store at each moment; once every one
+/// has played, a new round starts, whose first is not the last one played unless it is the only
+/// one. The round is held in memory only. A speaker is a device the server knows, online,
+/// advertising an endpoint and a format the server can send, and not excluded; it is idle with no
+/// ambient playback, no sound <see cref="AudioSender.Interrupt"/> marked, no ChatGPT conversation,
+/// and not calling, ringing or in a call. The sound is the track decoded into the speaker's format
+/// and levelled as the ambient sound is, sent once in real time, each chunk to the endpoint the
+/// device advertises now; it ends early once the device is offline or removed, advertises no
+/// endpoint or another format, or the server stops, whose shutdown waits for it. It gives way: it
+/// ends, not to resume, with nothing more sent, once its speaker is idle no more, and at once at
+/// an ambient start on its speaker, refused or not. Its track has had its turn in the round all
+/// the same.
 /// </summary>
 internal sealed class OccasionalPlayer(
     OccasionalConfiguration configuration,
@@ -46,6 +49,10 @@ internal sealed class OccasionalPlayer(
     private readonly Lock _syncRoot = new();
     private Device? _speaker;
     private bool _gaveWay;
+
+    // Under the lock: what a trigger completes while the player waits for its next moment, and
+    // null while a moment is under way.
+    private TaskCompletionSource<Request>? _trigger;
 
     // Read and written only by the moments, one after another: the names played in this round,
     // ignoring case, as a name is unique in the store; and the last one played.
@@ -73,16 +80,44 @@ internal sealed class OccasionalPlayer(
         await _moments.WaitAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Meets a moment now, cutting the wait short, whatever the window: on the device
+    /// <paramref name="deviceId"/> names, excluded or not, or, with none, on a speaker drawn among
+    /// the idle ones. While a moment is under way, a sound playing included, it plays nothing and
+    /// is not kept for later. It returns at once: the moment runs on the player's own task, off
+    /// the MQTT handler.
+    /// </summary>
+    public void Trigger(string? deviceId)
+    {
+        if (deviceId == null)
+            Logger.Information("Received a trigger of the occasional sound");
+        else
+            Logger.Information("Received a trigger of the occasional sound on device {Device}", deviceId);
+
+        lock (_syncRoot)
+        {
+            if (_trigger is { } trigger)
+            {
+                // Its continuations run asynchronously, so the moment does not start on this thread.
+                trigger.SetResult(new Request(deviceId));
+                _trigger = null;
+                return;
+            }
+        }
+
+        Logger.Information("A moment of the occasional sound is under way, so the trigger plays nothing");
+    }
+
     private async Task RunAsync(CancellationToken stopping)
     {
         try
         {
             while (true)
             {
-                await Task.Delay(NextWait(), stopping);
+                var trigger = await WaitAsync(stopping);
                 try
                 {
-                    await MomentAsync(stopping);
+                    await MomentAsync(trigger, stopping);
                 }
                 catch (Exception ex) when (!stopping.IsCancellationRequested)
                 {
@@ -93,33 +128,66 @@ internal sealed class OccasionalPlayer(
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
     }
 
+    // Waits a wait drawn at random, or until a trigger cuts it short, and returns that trigger, or
+    // null once the wait has run its course. From its return until the next wait, a moment is
+    // under way, and a trigger finds nothing to take it.
+    private async Task<Request?> WaitAsync(CancellationToken stopping)
+    {
+        var trigger = new TaskCompletionSource<Request>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_syncRoot)
+            _trigger = trigger;
+
+        using (var wait = CancellationTokenSource.CreateLinkedTokenSource(stopping))
+        {
+            await Task.WhenAny(Task.Delay(NextWait(), wait.Token), trigger.Task);
+            // Ends the delay a trigger cut short.
+            await wait.CancelAsync();
+        }
+
+        lock (_syncRoot)
+            _trigger = null;
+        stopping.ThrowIfCancellationRequested();
+
+        // One that came as the wait ran its course takes the moment all the same.
+        return trigger.Task.IsCompleted ? await trigger.Task : null;
+    }
+
     // A wait drawn at random from the shortest to the longest.
     private TimeSpan NextWait() =>
         configuration.ShortestWait + (configuration.LongestWait - configuration.ShortestWait) * Random.Shared.NextDouble();
 
-    private async Task MomentAsync(CancellationToken stopping)
+    // A moment the wait met, with trigger null, or one a trigger met.
+    private async Task MomentAsync(Request? trigger, CancellationToken stopping)
     {
-        if (!configuration.WindowHolds(TimeOnly.FromDateTime(DateTime.Now)))
+        if (trigger == null && !configuration.WindowHolds(TimeOnly.FromDateTime(DateTime.Now)))
             return;
 
         if (await tracks.OpenAsync(Pick, stopping) is not var (track, audio))
+        {
+            if (trigger != null)
+                Logger.Information("No track is set to Occasional, so the trigger plays no occasional sound");
             return;
+        }
 
+        var named = trigger?.DeviceId;
         Speaker? speaker;
+        var why = "";
         MeasuredAudio measured;
         await using (audio)
         {
             lock (_syncRoot)
             {
-                var idle = Speakers().Where(candidate => Idle(candidate.Device)).ToList();
-                speaker = idle.Count == 0 ? null : idle[Random.Shared.Next(idle.Count)];
+                speaker = named == null ? Drawn() : Named(named, out why);
                 _speaker = speaker?.Device;
                 _gaveWay = false;
             }
 
             if (speaker == null)
             {
-                Logger.Information("No speaker is idle, so this moment plays no occasional sound");
+                if (named == null)
+                    Logger.Information("No speaker is idle, so this moment plays no occasional sound");
+                else
+                    Logger.Warning("Device {Device} {Why}, so the trigger plays no occasional sound on it", named, why);
                 return;
             }
 
@@ -184,20 +252,58 @@ internal sealed class OccasionalPlayer(
         return candidates.Count == 0 ? null : candidates[Random.Shared.Next(candidates.Count)];
     }
 
-    // Every device the server knows that is online, advertises an endpoint and a format it can
-    // send, and is not excluded. An intercom's enabled bounds calls and the doorbell, not this.
+    // A speaker drawn at random among the idle ones, or null when none is idle.
+    private Speaker? Drawn()
+    {
+        var idle = Speakers().Where(candidate => Idle(candidate.Device)).ToList();
+        return idle.Count == 0 ? null : idle[Random.Shared.Next(idle.Count)];
+    }
+
+    // The device a trigger names, excluded or not, when the server knows it, it is a speaker and
+    // it is idle; else null, and why.
+    private Speaker? Named(string deviceId, out string why)
+    {
+        if (!devices.TryGet(deviceId, out var device))
+        {
+            why = "is not known to the server";
+            return null;
+        }
+
+        var speaker = AsSpeaker(device, out why);
+        if (speaker != null && !Idle(device))
+        {
+            why = "is busy";
+            return null;
+        }
+
+        return speaker;
+    }
+
+    // Every device the server knows that is a speaker and is not excluded.
     private IEnumerable<Speaker> Speakers()
     {
         foreach (var device in devices.GetAll())
         {
-            if (
-                device.State?.Online == true
-                && Endpoint(device) != null
-                && device.OutputFormat is { } format
-                && !configuration.ExcludedDevices.Contains(device.DeviceId)
-            )
-                yield return new Speaker(device, format);
+            if (!configuration.ExcludedDevices.Contains(device.DeviceId) && AsSpeaker(device, out _) is { } speaker)
+                yield return speaker;
         }
+    }
+
+    // The device as a speaker, exclusion aside, when it is online and advertises an endpoint and a
+    // format the server can send; else null, and why. An intercom's enabled bounds calls and the
+    // doorbell, not this.
+    private static Speaker? AsSpeaker(Device device, out string why)
+    {
+        why = "";
+        if (device.State?.Online != true)
+            why = "is offline";
+        else if (Endpoint(device) == null)
+            why = "advertises no audio endpoint the server can parse";
+        else if (device.OutputFormat is not { } format)
+            why = "advertises no audio_formats.out the server can send";
+        else
+            return new Speaker(device, format);
+        return null;
     }
 
     // A ChatGPT conversation marks its sound only once its session with OpenAI is up, so the
@@ -286,4 +392,7 @@ internal sealed class OccasionalPlayer(
 
     /// <summary>A device a sound can play on, and the format it is sent in.</summary>
     private sealed record Speaker(Device Device, AudioFormat Format);
+
+    /// <summary>A trigger: the device it names, or null for a speaker drawn.</summary>
+    private sealed record Request(string? DeviceId);
 }
