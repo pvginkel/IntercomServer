@@ -72,6 +72,30 @@ with the payload `true`:
 The MQTT handler only hands a trigger on: its moment runs on the player's own task, so a decode
 holds up none of the server's other messages.
 
+## The loudness
+
+The loudness every occasional sound is levelled to is a setting the server keeps at run time,
+not in its environment. IntercomTestWeb's **Occasional Loudness** slider, beside **Play Occasional
+Sound**, sets it.
+
+- **The set.** `intercom/server/set/occasional_loudness` with a loudness in LUFS, from `-40` to
+  `-10`, whole or fractional, such as `-23.5`, sets it, and the server logs `The occasional sound's
+  loudness is <loudness> LUFS from its next sound`. A payload that is not such a number is
+  ignored, logging the warning `Ignoring the occasional loudness <payload> on <topic>, which is not
+  a loudness from -40 to -10 LUFS`. A retained set would set it again each time the server
+  subscribes, over whatever was set since, so it is ignored, logging `Ignoring the retained
+  occasional loudness <payload> on <topic>`.
+- **From the next sound.** A sound takes the loudness its start finds: one playing keeps its
+  level.
+- **Kept.** The server keeps it in `<DATA_DIR>/settings.json`, as `{"occasional_loudness": -23.5}`,
+  written whole to a temporary file and renamed over the last, so it holds across a restart.
+  Never set, it is −20 LUFS. A file that holds no JSON object, or a loudness that is no number
+  from −40 to −10, is ignored at the start with a warning naming it, and the loudness is −20
+  until it is set, which writes the file anew.
+- **Published.** The server publishes it, retained, on `intercom/server/state`, as
+  `{"occasional_loudness": -23.5}`: at each connect, before it subscribes, and at each set. That
+  is where IntercomTestWeb reads it.
+
 ## Idle
 
 A speaker is idle when it has:
@@ -87,9 +111,18 @@ A speaker is idle when it has:
   its loudness, as the ambient sound's does. A track FFmpeg cannot decode, or one that decodes to
   no audio, plays nothing, and logs the warning `The occasional track <track> does not play on
   device <device_id>: <why>`.
-- **The level.** The gain brings the track's integrated loudness to `OCCASIONAL_LOUDNESS_LUFS`,
-  held down so that its sample peak stays at −1 dBFS or below. The sound's start logs `Playing
-  occasional track <track> on device <device_id> at a gain of <gain> dB`.
+- **The level.** The gain brings the track's integrated loudness to [the
+  loudness](#the-loudness), whole, but never by more than +30 dB: silence, and a track too quiet
+  for FFmpeg's meter, measure at its floor, −70 LUFS. A track shorter than 400 ms, the meter's
+  block, is measured as the one block that holds it, as if silence followed it. A look-ahead
+  limiter then keeps every sample at −1 dBFS or below: its gain comes down in a straight line
+  over the 5 ms ahead of a sample that would pass −1 dBFS, to just what that sample needs, and
+  goes back up with a time constant of 100 ms. A track whose peaks stand far above its loudness,
+  as a short, sharp sound's do, so plays as loud as the rest rather than held below the target,
+  and one that needs no limiting is the gain's alone. The sound's start logs `Playing
+  occasional track <track> on device <device_id> at a gain of <gain> dB to <loudness> LUFS: it
+  measures <measured> LUFS with a peak of <peak> dBFS, and the limiter takes up to <reduction> dB
+  off it`, the peak the track's own before the gain.
 - **The stream** sends the track once, from its start to its end, with no fade and no prebuffer:
   paced in real time from its first 20 ms chunk, each to the endpoint the device advertises at
   that moment. Its end logs `Ended occasional track <track> on device <device_id>`, whatever
@@ -121,7 +154,8 @@ does not allow, naming the setting.
 | `OCCASIONAL_WAIT_MIN_SECONDS` | `1200` | The shortest wait before a moment, in whole seconds: 1 or more. |
 | `OCCASIONAL_WAIT_MAX_SECONDS` | `1800` | The longest wait before a moment, in whole seconds: from `OCCASIONAL_WAIT_MIN_SECONDS` to 4294967. |
 | `OCCASIONAL_EXCLUDED_DEVICES` | none | Device ids the player never draws as a speaker, comma-separated, each entry trimmed; a trigger that names one plays on it all the same. Each is one topic level: not empty, and holding no `/`, `+` or `#`. |
-| `OCCASIONAL_LOUDNESS_LUFS` | `-20` | The integrated loudness, in LUFS, every occasional sound is levelled to. |
+
+The loudness is no environment variable: it is [set over MQTT](#the-loudness).
 
 The server's local clock is the time zone `TZ` names, as the .NET runtime reads it. The same
 clock stamps the server's log and gives ChatGPT's `{NOW}` ([`CHATGPT_MCP.md`](CHATGPT_MCP.md)).

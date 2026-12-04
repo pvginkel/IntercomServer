@@ -160,6 +160,6 @@ not an HTTPS URL stops the server at its start, naming the setting.
 | `HTTP_PORT` | `8080` | The TCP port the web host listens on, on every address. |
 | `KEYCLOAK_ISSUER` | none: required | The Keycloak realm's issuer URL, over HTTPS, exactly as its tokens carry it in `iss` (Keycloak's has no trailing slash). The server reads the realm's signing keys from its discovery document. |
 | `KEYCLOAK_AUDIENCE` | `intercom-server` | The client the tokens are for: a token must name it in its `aud`, and its client roles on it are the server's roles. |
-| `DATA_DIR` | `data` | The folder the server keeps its data in: the ambient tracks under `ambient/`, the app releases under `updates/`, and the ChatGPT bridge's memories under `memories/` ([`CHATGPT_MCP.md`](CHATGPT_MCP.md)). |
+| `DATA_DIR` | `data` | The folder the server keeps its data in: the ambient tracks under `ambient/`, the app releases under `updates/`, the ChatGPT bridge's memories under `memories/` ([`CHATGPT_MCP.md`](CHATGPT_MCP.md)), and the settings set over MQTT in `settings.json` ([`occasional-sound.md`](occasional-sound.md#the-loudness)). |
 | `TRACK_MAX_SECONDS` | `900` | The longest a track may last, in whole seconds, as ffprobe reads it. |
 | `TRACK_MAX_BYTES` | `52428800` | The most bytes a track's file may hold: 50 MiB. |

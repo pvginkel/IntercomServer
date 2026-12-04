@@ -28,10 +28,13 @@ Home Assistant publishes to the server itself: `intercom/server/set/ring_doorbel
 `intercom/server/devices/<device_id>/set/ambient`. IntercomTestWeb publishes the occasional
 sound's triggers, `intercom/server/set/play_occasional_sound` and
 `intercom/server/devices/<device_id>/set/play_occasional_sound`
-([`occasional-sound.md`](occasional-sound.md#a-trigger)). The server says, retained, on
+([`occasional-sound.md`](occasional-sound.md#a-trigger)), and its loudness,
+`intercom/server/set/occasional_loudness`
+([`occasional-sound.md`](occasional-sound.md#the-loudness)). The server says, retained, on
 `intercom/server/status` whether it is connected: `online` once it has subscribed after each
 connect, and `offline` at a clean stop or, by its MQTT last will, once the broker has lost the
-connection.
+connection. It publishes its settings, retained, on `intercom/server/state`, a JSON object,
+`{"occasional_loudness": <LUFS>}`, at each connect and each change.
 
 ## The microphone
 

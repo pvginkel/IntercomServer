@@ -23,7 +23,10 @@ Features to preserve (all of them):
   speaker playback, button click / long-click).
 - **AEC test** tool: record a sample, play it to a device, capture the loopback,
   and visualize it live as a waveform or FFT spectrogram.
-- Server-level commands: ring doorbell, auto-accept toggle.
+- Server-level commands: ring doorbell, auto-accept toggle, play the occasional sound now, and
+  its loudness: the toolbar's **Occasional Loudness** slider, from −40 to −10 LUFS in steps of
+  1, sends its value on release and shows the one the server publishes on
+  `intercom/server/state`, disabled until the server has published one.
 - Background **audio recorder** (dumps incoming device audio to timestamped WAVs).
 
 ### Non-goals
@@ -122,7 +125,9 @@ by the project owner.
 
 - **MQTT control client** (was `MainWindow`): subscribes to
   `intercom/client/+/configuration` and `.../state`, tracks the live device set,
-  publishes `set/*` and `intercom/server/set/*`.
+  publishes `set/*` and `intercom/server/set/*`. It also subscribes to
+  `intercom/server/state`, the settings the server keeps, and holds what the server last
+  published there.
 - **Simulated device** (was `IntercomClient` + `Device`): one MQTT identity per
   simulated device, advertises its UDP endpoint, responds to `set/*`, relays audio.
 - **AEC service** (was `AECTestWindow`): UDP server on **5140**, record/play/clear of
@@ -160,6 +165,7 @@ by the project owner.
 | `POST /api/sim-devices/{id}/action` | `click` / `long_click`. |
 | `POST /api/server/doorbell` | Ring doorbell. |
 | `POST /api/server/occasional-sound` | Play the server's occasional sound now, on a speaker it draws. |
+| `POST /api/server/occasional-loudness` | `{ "loudness": -20 }`: set the loudness, in LUFS, the server levels every occasional sound to from its next one; the server takes −40 to −10. |
 | `POST /api/server/auto-accept` | Toggle auto-accept. |
 | `POST /api/aec/{record\|play\|clear}` | AEC sample control. |
 | `POST /api/aec/device` · `POST /api/aec/mode` | Select target device · waveform/spectrogram. |
@@ -176,6 +182,7 @@ One connection per browser tab. Server pushes:
 { "type": "device-state",  "id": "ab12…", "state": { /* DeviceState */ } }
 { "type": "device-config", "id": "ab12…", "config": { /* DeviceConfiguration */ } }
 { "type": "device-removed","id": "ab12…" }
+{ "type": "server-state",  "occasional_loudness": -20 }   // absent until the server has published it
 { "type": "aec-status",    "state": "idle|recording|playing", "hasSample": true }
 { "type": "spectrogram",   "column": [ /* 0..255 intensities, top→bottom */ ] }
 { "type": "waveform",      "amplitude": 0.0 }
@@ -244,7 +251,7 @@ Bandwidth: ~16 spectrogram columns/sec × 512 bytes ≈ 8 KB/s. Negligible.
 
 | WPF window/control | React component | Notes |
 |--------------------|-----------------|-------|
-| `MainWindow` | `<Console>` | Toolbar (add device, doorbell, play occasional sound, auto-accept, AEC) + two lists. |
+| `MainWindow` | `<Console>` | Toolbar (add device, doorbell, play occasional sound, occasional loudness, auto-accept, AEC) + two lists. |
 | `IntercomClientControl` (simulated) | `<SimDeviceCard>` | Mic/speaker pickers via `navigator.mediaDevices.enumerateDevices()`; click/long-click; opens the audio WS. |
 | `RealDeviceControl` | `<RealDeviceCard>` | Name, volume, LEDs, enabled/recording/playing, configure/play occasional sound/identify/restart/remove. |
 | `AECTestWindow` | `<AecView>` | Device picker, record/play/clear, spectrogram toggle, `<canvas>`, audio WS. |
@@ -389,9 +396,10 @@ intercom/client/<deviceId>/set/<x>          (→device) recording, red_led, gree
                                               add_endpoint, remove_endpoint, volume,
                                               identify, restart, enabled, audio_config, action
 intercom/server/set/<x>                     (→server) ring_doorbell, auto_accept,
-                                              play_occasional_sound
+                                              play_occasional_sound, occasional_loudness
 intercom/server/devices/<deviceId>/set/play_occasional_sound
                                             (→server) true
+intercom/server/state                       (retained, server→) {"occasional_loudness": <LUFS>}
 ```
 
 JSON convention: `snake_case`, ignore-null. (Today duplicated in `IntercomClient` and

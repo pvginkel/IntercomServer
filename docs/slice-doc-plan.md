@@ -15,7 +15,8 @@ whole diff, in one pass.
      level, loop and lead, its stops and its pause, the Home Assistant switch, the device routes,
      and their environment variables. A slice that changes any of them updates it.
    - [`occasional-sound.md`](occasional-sound.md), the occasional player: its wait and window,
-     the round of tracks, the speakers and when one is idle, the sound and how it gives way, and
+     the round of tracks, the speakers and when one is idle, the sound, its loudness and how it
+     gives way, and
      their environment variables. A slice that changes any of them updates it.
    - [`CHATGPT_MCP.md`](CHATGPT_MCP.md), the ChatGPT bridge: how a conversation starts, runs and
      ends, the microphone it hands the model and the mic gate, the voice and the backend and their

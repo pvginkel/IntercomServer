@@ -41,7 +41,7 @@ mic gate stops the server at its start, naming the setting.
 | `CHATGPT_MIC_GATE_HOLD_MS` | no | `500` | How long, in milliseconds, the microphone must stay below the threshold before the gate closes. Must not be negative. |
 | `CHATGPT_MIC_GATE_PREROLL_MS` | no | `80` | How much audio, in milliseconds, from before the detected onset an opening passes. Must not be negative. |
 | `MCP_CONFIG_FILE` | no | `mcpservers.json` | Path to the MCP server list (see below). |
-| `DATA_DIR` | no | `data` | Root folder for the server's persistent data, the ambient tracks and the app's releases among it ([`web-host.md`](web-host.md)). The model's memories live in a `memories/` sub-folder (see *Memory* below). |
+| `DATA_DIR` | no | `data` | Root folder for the server's persistent data, the ambient tracks, the app's releases and the settings among it ([`web-host.md`](web-host.md)). The model's memories live in a `memories/` sub-folder (see *Memory* below). |
 | `CHATGPT_DEBUG_AUDIO_DIR` | no | — | Debugging only: when set, each conversation whose session starts writes four WAV files into this directory, named by the time it started, the device and the capture: the microphone as the device sent it, at its rate (`_mic_`); what the model was handed, silence included, at the session's rate (`_model_input_`); the audio received from OpenAI, at the session's rate (`_received_`); and what the device was sent, at its rate (`_sent_`). |
 
 The server's UDP audio endpoint is a general (non‑ChatGPT) setting:

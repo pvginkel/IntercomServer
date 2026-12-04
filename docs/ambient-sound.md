@@ -25,8 +25,12 @@ A device has one ambient playback at most, kept by its device id.
   playback plays that copy, so a track renamed, set to another state or deleted meanwhile plays
   on as it was, under the name it started with.
 - **The level.** The gain brings the track's integrated loudness to `AMBIENT_LOUDNESS_LUFS`,
-  held down so that its sample peak stays at −1 dBFS or below. The start logs `Playing ambient
-  track <track> on device <device_id> at a gain of <gain> dB`.
+  but never by more than +30 dB, held down so that its sample peak stays at −1 dBFS or below.
+  Silence, and a track too quiet for the meter, measure at its floor, −70 LUFS. A track shorter
+  than 400 ms, the meter's block, is measured as the one block that holds it, as if silence
+  followed it. The start logs `Playing ambient track <track> on device <device_id> at a gain of
+  <gain> dB`. The occasional sound is levelled otherwise, with a limiter
+  ([`occasional-sound.md`](occasional-sound.md#the-sound)).
 - **The sound** fades in from silence over `AMBIENT_FADE_MS` and loops without a gap: a chunk
   that reaches the track's end goes on from its start, so the packets keep their size across
   the seam.
