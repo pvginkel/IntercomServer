@@ -7,8 +7,9 @@ namespace IntercomServer.Tests;
 
 /// <summary>
 /// The "Ambient sound" switch and the "Ambient track" sensor, as Home Assistant meets them over
-/// the broker. Each device under <c>AMBIENT_TOPIC_PREFIXES</c> gets both, retained, on its own
-/// page, its switch off as the server finds it. The switch's <c>ON</c> and <c>OFF</c> start and
+/// the broker. Each device that advertises an <c>audio_formats.out</c> gets both, retained, on its
+/// own page, its switch off as the server finds it, whatever capabilities it lists, and a
+/// configuration that advertises none empties them. The switch's <c>ON</c> and <c>OFF</c> start and
 /// stop the ambient sound, heard at the device's UDP listener, and the state follows the playback
 /// whatever starts or ends it. A retained command is ignored, and a refused start leaves the
 /// switch off. The server says it is online, and offline by its will or at a clean stop, and a
@@ -21,12 +22,17 @@ public sealed class AmbientSwitchTests
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Each_ambient_device_gets_a_retained_switch_and_sensor_on_its_own_page_its_switch_off_as_it_is_found_and_an_intercom_gets_neither()
+    public async Task Each_device_that_advertises_an_out_gets_a_retained_switch_and_sensor_on_its_own_page_its_switch_off_as_it_is_found_and_one_that_advertises_none_has_them_emptied()
     {
         await using var harness = await ServerHarness.StartAsync();
         var observer = await harness.ObserveAsync("homeassistant/#", "intercom/server/devices/#");
         var intercom = await harness.AddDeviceAsync("0x0a0001");
         await intercom.ComeOnlineAsync();
+        var noOut = await harness.AddDeviceAsync("0x0a0002");
+        var noOutConfiguration = noOut.DefaultConfiguration();
+        noOutConfiguration["audio_formats"]!.AsObject().Remove("out");
+        await noOut.PublishConfigurationAsync(noOutConfiguration);
+        await noOut.PublishStateAsync();
         var toilet = await harness.AddDeviceAsync("0x0b0001", DeviceApi.ToiletPrefix);
         // A server that stopped without its shutdown left the switch on.
         await harness.PublishAsync(
@@ -37,32 +43,104 @@ public sealed class AmbientSwitchTests
         await toilet.PublishConfigurationAsync(DeviceApi.ToiletConfiguration(toilet));
         await toilet.PublishStateAsync();
 
-        // The server publishes in the order it reads the devices, the intercom's first.
-        var before = new List<ObservedMessage>();
-        ObservedMessage message;
-        while ((message = await observer.NextAsync()).Topic != HomeAssistant.SwitchTopic(toilet.DeviceId))
-            before.Add(message);
-        Assert.Single(before).AssertIs(HomeAssistant.StateTopic(toilet.DeviceId), HomeAssistant.On("Rain"));
+        // Each device's messages come in the order the server publishes them; the devices' interleave.
+        var messages = new List<ObservedMessage>();
+        while (messages.Count < 10)
+            messages.Add(await observer.NextAsync());
+        AssertMessages(
+            messages,
+            intercom,
+            (HomeAssistant.SwitchTopic(intercom.DeviceId), HomeAssistant.SwitchDiscovery(intercom, intercom.DeviceId)),
+            (HomeAssistant.SensorTopic(intercom.DeviceId), HomeAssistant.SensorDiscovery(intercom, intercom.DeviceId)),
+            (HomeAssistant.StateTopic(intercom.DeviceId), HomeAssistant.Off())
+        );
+        AssertMessages(
+            messages,
+            noOut,
+            (HomeAssistant.SwitchTopic(noOut.DeviceId), null),
+            (HomeAssistant.SensorTopic(noOut.DeviceId), null),
+            (HomeAssistant.StateTopic(noOut.DeviceId), null)
+        );
         var uniqueId = DeviceApi.UniqueId(toilet);
-        message.AssertIs(HomeAssistant.SwitchTopic(toilet.DeviceId), HomeAssistant.SwitchDiscovery(toilet, uniqueId));
-        (await observer.NextAsync()).AssertIs(
-            HomeAssistant.SensorTopic(toilet.DeviceId),
-            HomeAssistant.SensorDiscovery(toilet, uniqueId)
+        AssertMessages(
+            messages,
+            toilet,
+            (HomeAssistant.StateTopic(toilet.DeviceId), HomeAssistant.On("Rain")),
+            (HomeAssistant.SwitchTopic(toilet.DeviceId), HomeAssistant.SwitchDiscovery(toilet, uniqueId)),
+            (HomeAssistant.SensorTopic(toilet.DeviceId), HomeAssistant.SensorDiscovery(toilet, uniqueId)),
+            (HomeAssistant.StateTopic(toilet.DeviceId), HomeAssistant.Off())
         );
-        (await observer.NextAsync()).AssertIs(HomeAssistant.StateTopic(toilet.DeviceId), HomeAssistant.Off());
 
-        (await harness.RetainedAsync(HomeAssistant.SwitchTopic(toilet.DeviceId))).AssertIs(
-            HomeAssistant.SwitchTopic(toilet.DeviceId),
-            HomeAssistant.SwitchDiscovery(toilet, uniqueId)
-        );
-        (await harness.RetainedAsync(HomeAssistant.SensorTopic(toilet.DeviceId))).AssertIs(
-            HomeAssistant.SensorTopic(toilet.DeviceId),
-            HomeAssistant.SensorDiscovery(toilet, uniqueId)
-        );
-        (await harness.RetainedAsync(HomeAssistant.StateTopic(toilet.DeviceId))).AssertIs(
-            HomeAssistant.StateTopic(toilet.DeviceId),
-            HomeAssistant.Off()
-        );
+        foreach (var (device, id) in (ValueTuple<TestDevice, string>[])[(intercom, intercom.DeviceId), (toilet, uniqueId)])
+        {
+            (await harness.RetainedAsync(HomeAssistant.SwitchTopic(device.DeviceId))).AssertIs(
+                HomeAssistant.SwitchTopic(device.DeviceId),
+                HomeAssistant.SwitchDiscovery(device, id)
+            );
+            (await harness.RetainedAsync(HomeAssistant.SensorTopic(device.DeviceId))).AssertIs(
+                HomeAssistant.SensorTopic(device.DeviceId),
+                HomeAssistant.SensorDiscovery(device, id)
+            );
+            (await harness.RetainedAsync(HomeAssistant.StateTopic(device.DeviceId))).AssertIs(
+                HomeAssistant.StateTopic(device.DeviceId),
+                HomeAssistant.Off()
+            );
+        }
+    }
+
+    [Fact]
+    public async Task A_configuration_that_gains_or_loses_its_out_publishes_or_empties_the_switch_whatever_capabilities_it_lists_and_the_switch_plays_on_an_intercom()
+    {
+        await using var harness = await ServerHarness.StartAsync();
+        var intercom = await harness.AddDeviceAsync("0x0a0001");
+        var state = HomeAssistant.StateTopic(intercom.DeviceId);
+        var observer = await harness.ObserveAsync("homeassistant/#", state);
+        var noOut = intercom.ConfigurationWithCapabilities("intercom", "pa");
+        noOut["audio_formats"]!.AsObject().Remove("out");
+
+        (string Topic, JsonNode? Payload)[] found =
+        [
+            (HomeAssistant.SwitchTopic(intercom.DeviceId), HomeAssistant.SwitchDiscovery(intercom, intercom.DeviceId)),
+            (HomeAssistant.SensorTopic(intercom.DeviceId), HomeAssistant.SensorDiscovery(intercom, intercom.DeviceId)),
+            (state, HomeAssistant.Off()),
+        ];
+        (string Topic, JsonNode? Payload)[] emptied =
+        [
+            (HomeAssistant.SwitchTopic(intercom.DeviceId), null),
+            (HomeAssistant.SensorTopic(intercom.DeviceId), null),
+            (state, null),
+        ];
+
+        // An intercom's list, the same with no out, a value the server does not know, and an empty
+        // list, each read before the next: a publication holds what holds as it goes.
+        foreach (var (configuration, expected) in (ValueTuple<JsonObject, (string, JsonNode?)[]>[])
+                 [
+                     (intercom.ConfigurationWithCapabilities("intercom", "pa"), found),
+                     (noOut, emptied),
+                     (intercom.ConfigurationWithCapabilities("speaker"), found),
+                     (intercom.ConfigurationWithCapabilities(), found),
+                 ])
+        {
+            await intercom.PublishConfigurationAsync(configuration);
+            foreach (var (topic, payload) in expected)
+            {
+                var message = await observer.NextAsync();
+                if (payload == null)
+                    message.AssertIs(topic, "");
+                else
+                    message.AssertIs(topic, payload);
+            }
+        }
+        await intercom.PublishStateAsync();
+        await harness.AwaitDeviceAsync(intercom.DeviceId, device => device.Online);
+
+        // Switched on, the intercom plays in its own format: 20 ms at 16 kHz in one packet.
+        await harness.UploadAsync("Rain", await Tracks.WhiteNoiseAsync("wav", TrackLength));
+        await harness.SwitchAsync(intercom.DeviceId, "ON");
+        (await observer.NextAsync()).AssertIs(state, HomeAssistant.On("Rain"));
+        var packet = await intercom.NextPacketAsync();
+        Assert.Equal(0, packet.Index);
+        Assert.Equal(640, packet.Payload.Length);
     }
 
     [Fact]
@@ -312,5 +390,24 @@ public sealed class AmbientSwitchTests
         ffmpeg.Release();
         (await observer.NextAsync()).AssertIs(state, HomeAssistant.On("Rain"));
         await toilet.NextPacketAsync();
+    }
+
+    // Asserts the messages on the topics of `device` among `messages` are `expected`, in this
+    // order; a null payload is an emptied topic.
+    private static void AssertMessages(
+        List<ObservedMessage> messages,
+        TestDevice device,
+        params (string Topic, JsonNode? Payload)[] expected
+    )
+    {
+        var received = messages.Where(message => message.Topic.Contains(device.DeviceId)).ToList();
+        Assert.Equal(expected.Length, received.Count);
+        foreach (var ((topic, payload), message) in expected.Zip(received))
+        {
+            if (payload == null)
+                message.AssertIs(topic, "");
+            else
+                message.AssertIs(topic, payload);
+        }
     }
 }

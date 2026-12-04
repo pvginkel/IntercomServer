@@ -195,9 +195,6 @@ internal partial class Program
                 services.AddSingleton(devicesConfiguration);
                 var ambientConfiguration = new AmbientConfiguration
                 {
-                    TopicPrefixes = env("AMBIENT_TOPIC_PREFIXES") is { Length: > 0 } ambientPrefixes
-                        ? ambientPrefixes.Split(',', StringSplitOptions.TrimEntries)
-                        : new AmbientConfiguration().TopicPrefixes,
                     Loudness = env("AMBIENT_LOUDNESS_LUFS") is { Length: > 0 } loudness
                         ? Lufs("AMBIENT_LOUDNESS_LUFS", loudness)
                         : new AmbientConfiguration().Loudness,
@@ -211,7 +208,7 @@ internal partial class Program
                         ? TimeSpan.FromSeconds(WholeSeconds("AMBIENT_CAP_SECONDS", capSeconds))
                         : new AmbientConfiguration().Cap,
                 };
-                ambientConfiguration.Validate(devicesConfiguration);
+                ambientConfiguration.Validate();
                 services.AddSingleton(ambientConfiguration);
                 var occasionalConfiguration = new OccasionalConfiguration
                 {

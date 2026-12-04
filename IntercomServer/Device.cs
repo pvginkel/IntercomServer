@@ -49,6 +49,12 @@ internal class Device(string topicPrefix, string deviceId)
     public bool HasMicrophone => Configuration?.AudioFormats?.In != null;
 
     /// <summary>
+    /// Whether the device advertises an <c>audio_formats.out</c>, in any format: it gets the
+    /// ambient switch, and the ambient player plays on it in an <see cref="OutputFormat"/>.
+    /// </summary>
+    public bool HasSpeaker => Configuration?.AudioFormats?.Out != null;
+
+    /// <summary>
     /// Whether the device takes part in calls and ChatGPT conversations, and its button acts: it
     /// lists <see cref="IntercomCapability"/>, or, publishing no capabilities, has a microphone.
     /// </summary>

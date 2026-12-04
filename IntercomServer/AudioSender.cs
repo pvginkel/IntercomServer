@@ -14,8 +14,9 @@ namespace IntercomServer;
 /// payloads as equal as whole frames allow: the firmware fills a lost or late packet with the
 /// stream's mean packet size. It reckons, by device id too, how much of what it sent each device
 /// still holds, the device playing in real time what it holds from its arrival, and which of the
-/// server's sounds play to each, which pauses the device's ambient sound: a write
-/// <see cref="SendUnlessInterrupted"/> makes goes out only while none does.
+/// server's sounds play to each, and whether it takes part in a call, either of which pauses the
+/// device's ambient sound: a write <see cref="SendUnlessInterrupted"/> makes goes out only while
+/// neither does.
 /// </summary>
 internal class AudioSender : IDisposable
 {
@@ -24,8 +25,8 @@ internal class AudioSender : IDisposable
     private readonly Dictionary<string, int> _nextPacketIndex = new();
     // Under the lock: the Stopwatch timestamp at which each device has played all it was sent.
     private readonly Dictionary<string, long> _playedUntil = new();
-    // Under the lock: by device id, the sounds Interrupt marked that play to it, and the task the
-    // last of them to end completes.
+    // Under the lock: by device id, the marks Interrupt made that hold, and the task the last of
+    // them to end completes.
     private readonly Dictionary<string, (int Sounds, TaskCompletionSource Ended)> _interruptions = new();
     private readonly Lock _syncRoot = new();
     private bool _sendLoopRunning;
@@ -34,15 +35,16 @@ internal class AudioSender : IDisposable
         Send(deviceId, endPoint, format, data, unlessInterrupted: false);
 
     /// <summary>
-    /// Sends as <see cref="Send(string, IPEndPoint, AudioFormat, Span{byte})"/> does, unless a sound
-    /// <see cref="Interrupt"/> marked plays to the device: then it sends nothing and returns false.
+    /// Sends as <see cref="Send(string, IPEndPoint, AudioFormat, Span{byte})"/> does, unless a mark
+    /// <see cref="Interrupt"/> made holds for the device: then it sends nothing and returns false.
     /// </summary>
     public bool SendUnlessInterrupted(string deviceId, IPEndPoint endPoint, AudioFormat format, Span<byte> data) =>
         Send(deviceId, endPoint, format, data, unlessInterrupted: true);
 
     /// <summary>
-    /// Marks a sound as playing to the device <paramref name="deviceId"/> until the result is
-    /// disposed, once: the device's ambient sound pauses while any such sound plays.
+    /// Marks a sound as playing to the device <paramref name="deviceId"/>, or the device as taking
+    /// part in a call, until the result is disposed, once: the device's ambient sound pauses while
+    /// any such mark holds.
     /// </summary>
     public IDisposable Interrupt(string deviceId)
     {
@@ -57,7 +59,7 @@ internal class AudioSender : IDisposable
     }
 
     /// <summary>
-    /// A task that completes once no sound <see cref="Interrupt"/> marked plays to the device
+    /// A task that completes once no mark <see cref="Interrupt"/> made holds for the device
     /// <paramref name="deviceId"/>: completed already while none does.
     /// </summary>
     public Task Uninterrupted(string deviceId)

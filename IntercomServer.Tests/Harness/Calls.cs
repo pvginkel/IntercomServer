@@ -53,7 +53,19 @@ internal static class Calls
     )
     {
         await RequestAsync(caller, [answerer, .. alsoRung]);
+        await AnswerAsync(caller, answerer, alsoRung);
+    }
 
+    /// <summary>
+    /// <paramref name="answerer"/>, which <paramref name="caller"/>'s call rings with
+    /// <paramref name="alsoRung"/>, clicks and accepts it.
+    /// </summary>
+    public static async Task AnswerAsync(
+        TestDevice caller,
+        TestDevice answerer,
+        params TestDevice[] alsoRung
+    )
+    {
         await answerer.ClickAsync();
 
         await caller.ExpectCommandsAsync(

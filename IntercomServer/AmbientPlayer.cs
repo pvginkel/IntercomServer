@@ -33,16 +33,17 @@ internal sealed record AmbientResult(string? Track, AmbientRefusal? Refusal, str
 }
 
 /// <summary>
-/// Plays ambient sound on the devices under <see cref="AmbientConfiguration.TopicPrefixes"/>, at
-/// most one playback on each, kept by device id. A playback is one track, decoded once by FFmpeg
-/// into the device's format and held in memory, so a change to the track's file changes nothing
-/// it sends. It plays at the configured loudness, fades in, loops without a gap, and fades out at
-/// its stop: a stop through <see cref="StopAsync(Device)"/>, the cap, the device going offline or
-/// being removed, or the server's shutdown. Its stream runs the prebuffer ahead of real time. Each
-/// chunk goes to the endpoint the device advertises now. While another of the server's sounds
-/// plays to the device (<see cref="AudioSender.Interrupt"/>), the stream pauses: it sends nothing,
-/// and resumes where it stopped, with the fade-in, once the last of them has ended. A stop during
-/// a pause ends the playback with nothing more sent. The player remembers, in memory only, the
+/// Plays ambient sound on the devices that advertise an <c>audio_formats.out</c> the server can
+/// produce, at most one playback on each, kept by device id. A playback is one track, decoded once
+/// by FFmpeg into the device's format and held in memory, so a change to the track's file changes
+/// nothing it sends. It plays at the configured loudness, fades in, loops without a gap, and fades
+/// out at its stop: a stop through <see cref="StopAsync(Device)"/>, the cap, the device going
+/// offline or being removed, or the server's shutdown. Its stream runs the prebuffer ahead of real
+/// time. Each chunk goes to the endpoint the device advertises now. While another of the server's
+/// sounds plays to the device, or the device takes part in a call
+/// (<see cref="AudioSender.Interrupt"/>), the stream pauses: it sends nothing, and resumes where it
+/// stopped, with the fade-in, once the last of them has ended. A stop during a pause ends the
+/// playback with nothing more sent. The player remembers, in memory only, the
 /// track each device's latest playback played, which a pick at random skips.
 /// </summary>
 internal sealed class AmbientPlayer(
@@ -209,15 +210,13 @@ internal sealed class AmbientPlayer(
     )
     {
         format = device.OutputFormat;
-        detail = !configuration.TopicPrefixes.Contains(device.TopicPrefix)
-            ? $"Device {device.DeviceId} is under '{device.TopicPrefix}', which AMBIENT_TOPIC_PREFIXES does not name."
-            : device.State?.Online != true
-                ? $"Device {device.DeviceId} is offline."
-                : Endpoint(device) == null
-                    ? $"Device {device.DeviceId} advertises no audio endpoint the server can send to."
-                    : format == null
-                        ? $"Device {device.DeviceId} advertises no audio format the server can produce: mono 16-bit PCM at 8 to 192 kHz."
-                        : null;
+        detail = device.State?.Online != true
+            ? $"Device {device.DeviceId} is offline."
+            : Endpoint(device) == null
+                ? $"Device {device.DeviceId} advertises no audio endpoint the server can send to."
+                : format == null
+                    ? $"Device {device.DeviceId} advertises no audio format the server can produce: mono 16-bit PCM at 8 to 192 kHz."
+                    : null;
 
         return detail == null;
     }
@@ -455,7 +454,10 @@ internal sealed class AmbientPlayer(
 
             if (!sender.SendUnlessInterrupted(device.DeviceId, endpoint, format, chunk.AsSpan(0, frames * 2)))
             {
-                Logger.Information("Another sound plays on device {Device}, so its ambient sound pauses", device.DeviceId);
+                Logger.Information(
+                    "Another sound plays on device {Device}, or it takes part in a call, so its ambient sound pauses",
+                    device.DeviceId
+                );
                 await sender
                     .Uninterrupted(device.DeviceId)
                     .WaitAsync(playback.Stop.Token)

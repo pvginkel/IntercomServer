@@ -13,7 +13,8 @@ namespace IntercomServer.Tests;
 /// <c>prefix</c>, <c>microphone</c>, <c>online</c>, <c>format</c> and <c>track</c>. A start the
 /// player refuses answers a problem whose <c>detail</c> says why: 404 for a device or track it
 /// does not know, and 409 for a device it cannot play on or a track it cannot play. The devices
-/// it plays on are those under <c>AMBIENT_TOPIC_PREFIXES</c>.
+/// it plays on are those that advertise an <c>audio_formats.out</c> it can produce, an intercom
+/// among them.
 /// </summary>
 public sealed class DeviceApiTests
 {
@@ -161,7 +162,7 @@ public sealed class DeviceApiTests
         var badEndpoint = await harness.AddDeviceAsync("0x0b0004", DeviceApi.ToiletPrefix);
         var stereo = await harness.AddDeviceAsync("0x0b0005", DeviceApi.ToiletPrefix);
         var tooFast = await harness.AddDeviceAsync("0x0b0006", DeviceApi.ToiletPrefix);
-        var intercom = await harness.AddDeviceAsync("0x0a0001");
+        var noOut = await harness.AddDeviceAsync("0x0a0001");
         var configurations = new Dictionary<TestDevice, Action<JsonObject>>
         {
             [noEndpoint] = configuration => configuration.Remove("endpoint"),
@@ -175,13 +176,15 @@ public sealed class DeviceApiTests
             edit(configuration);
             await device.PublishConfigurationAsync(configuration);
         }
-        await intercom.PublishConfigurationAsync();
-        foreach (var device in (TestDevice[])[unconfigured, noEndpoint, badEndpoint, stereo, tooFast, intercom])
+        var noOutConfiguration = noOut.DefaultConfiguration();
+        noOutConfiguration["audio_formats"]!.AsObject().Remove("out");
+        await noOut.PublishConfigurationAsync(noOutConfiguration);
+        foreach (var device in (TestDevice[])[unconfigured, noEndpoint, badEndpoint, stereo, tooFast, noOut])
         {
             await device.PublishStateAsync();
             await harness.AwaitDeviceAsync(device.DeviceId, listed => listed.Online);
         }
-        var refused = (TestDevice[])[offline, unconfigured, noEndpoint, badEndpoint, stereo, tooFast, intercom];
+        var refused = (TestDevice[])[offline, unconfigured, noEndpoint, badEndpoint, stereo, tooFast, noOut];
 
         var answers = new Dictionary<string, (HttpStatusCode, string?)>();
         foreach (var device in refused)
@@ -210,10 +213,7 @@ public sealed class DeviceApiTests
                 ),
                 ["0x0b0005"] = (HttpStatusCode.Conflict, $"Device 0x0b0005 {noFormat}"),
                 ["0x0b0006"] = (HttpStatusCode.Conflict, $"Device 0x0b0006 {noFormat}"),
-                ["0x0a0001"] = (
-                    HttpStatusCode.Conflict,
-                    "Device 0x0a0001 is under 'intercom/client', which AMBIENT_TOPIC_PREFIXES does not name."
-                ),
+                ["0x0a0001"] = (HttpStatusCode.Conflict, $"Device 0x0a0001 {noFormat}"),
             },
             answers
         );
@@ -293,11 +293,9 @@ public sealed class DeviceApiTests
     }
 
     [Fact]
-    public async Task The_setting_names_the_prefixes_the_player_plays_on_each_trimmed()
+    public async Task The_player_plays_on_an_intercom_in_its_own_format_and_on_a_ToiletAutomation_device_in_its()
     {
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?> { ["AMBIENT_TOPIC_PREFIXES"] = " intercom/client , toilet_automation " }
-        );
+        await using var harness = await ServerHarness.StartAsync();
         var intercom = await harness.AddDeviceAsync("0x0a0001");
         await intercom.ComeOnlineAsync();
         await harness.AwaitDeviceAsync(intercom.DeviceId, device => device.Online);
@@ -313,10 +311,6 @@ public sealed class DeviceApiTests
     }
 
     [Theory]
-    [InlineData("AMBIENT_TOPIC_PREFIXES", "kitchen", "AMBIENT_TOPIC_PREFIXES holds 'kitchen', which is not one of DEVICES_TOPIC_PREFIXES")]
-    [InlineData("AMBIENT_TOPIC_PREFIXES", "toilet_automation,", "AMBIENT_TOPIC_PREFIXES holds '', which is not one of DEVICES_TOPIC_PREFIXES")]
-    [InlineData("AMBIENT_TOPIC_PREFIXES", "toilet_automation/kitchen", "AMBIENT_TOPIC_PREFIXES holds 'toilet_automation/kitchen', which is not one of DEVICES_TOPIC_PREFIXES")]
-    [InlineData("AMBIENT_TOPIC_PREFIXES", "intercom/server", "AMBIENT_TOPIC_PREFIXES holds 'intercom/server', which is not one of DEVICES_TOPIC_PREFIXES")]
     [InlineData("AMBIENT_LOUDNESS_LUFS", "NaN", "AMBIENT_LOUDNESS_LUFS must be a loudness in LUFS.")]
     [InlineData("AMBIENT_LOUDNESS_LUFS", "-Infinity", "AMBIENT_LOUDNESS_LUFS must be a loudness in LUFS.")]
     [InlineData("AMBIENT_FADE_MS", "-1", "AMBIENT_FADE_MS must be 0 or more milliseconds.")]

@@ -9,19 +9,20 @@ internal class StateManager
 {
     private static readonly ILogger Logger = Log.ForContext<StateManager>();
 
-    // Under the lock: every write of the call state, _callingDevice, _ringing and _inCall, so
-    // that TakesPartInCall reads it whole from any thread.
-    private readonly Lock _callState = new();
     private Device? _callingDevice;
     private readonly List<Device> _ringing = [];
     private IDisposable? _callingAlarm;
     private readonly List<Device> _inCall = [];
+    // The mark that pauses the ambient sound of each device that calls, rings or is in the call,
+    // from its ring to the call's end, kept to the call state by UpdatePauses.
+    private readonly Dictionary<Device, IDisposable> _pauses = [];
     private readonly DeviceManager _devices;
     private readonly AlarmManager _alarmManager;
     private readonly IMqttClient _client;
     private readonly PlaybackManager _playbackManager;
     private readonly ConversationManager _conversation;
     private readonly AudioEndpointResolver _audioEndpointResolver;
+    private readonly AudioSender _audioSender;
     private readonly ServerLock _serverLock;
     private CancellationTokenSource? _ringingPlayback;
 
@@ -34,6 +35,7 @@ internal class StateManager
         PlaybackManager playbackManager,
         ConversationManager conversation,
         AudioEndpointResolver audioEndpointResolver,
+        AudioSender audioSender,
         ServerLock serverLock
     )
     {
@@ -43,18 +45,12 @@ internal class StateManager
         _playbackManager = playbackManager;
         _conversation = conversation;
         _audioEndpointResolver = audioEndpointResolver;
+        _audioSender = audioSender;
         _serverLock = serverLock;
 
         // When a conversation ends (hang-up, model goodbye, error, disconnect), reset the
         // device that was chatting.
         _conversation.SessionEnded += async (_, device) => await CleanupChat(device);
-    }
-
-    /// <summary>Whether <paramref name="device"/> is calling, ringing or in a call. Safe to call from any thread.</summary>
-    public bool TakesPartInCall(Device device)
-    {
-        lock (_callState)
-            return _callingDevice == device || _ringing.Contains(device) || _inCall.Contains(device);
     }
 
     // A device whose retained configuration or state is cleared has been removed from the server.
@@ -81,8 +77,8 @@ internal class StateManager
     {
         await StopChat(device);
 
-        lock (_callState)
-            _ringing.Remove(device);
+        _ringing.Remove(device);
+        UpdatePauses();
 
         if (_callingDevice == device)
         {
@@ -258,13 +254,11 @@ internal class StateManager
         Logger.Information("Device {Device} requested a call", device.DeviceId);
 
         // A device that is in a ChatGPT conversation is busy and is not rung.
-        lock (_callState)
-        {
-            _ringing.Clear();
-            _ringing.AddRange(
-                _devices.GetAllCallCapable().Where(p => p != device && !_conversation.IsChatting(p))
-            );
-        }
+        _ringing.Clear();
+        _ringing.AddRange(
+            _devices.GetAllCallCapable().Where(p => p != device && !_conversation.IsChatting(p))
+        );
+        UpdatePauses();
 
         if (_ringing.Count == 0)
         {
@@ -272,8 +266,8 @@ internal class StateManager
             return;
         }
 
-        lock (_callState)
-            _callingDevice = device;
+        _callingDevice = device;
+        UpdatePauses();
 
         if (IsAutoAccept)
         {
@@ -350,11 +344,9 @@ internal class StateManager
 
     private void StopRinging()
     {
-        lock (_callState)
-        {
-            _callingDevice = null;
-            _ringing.Clear();
-        }
+        _callingDevice = null;
+        _ringing.Clear();
+        UpdatePauses();
 
         if (_ringingPlayback != null)
         {
@@ -380,8 +372,8 @@ internal class StateManager
         await device.SetGreenLed(_client, Constants.LedOn);
         await device.SetRecording(_client, true);
 
-        lock (_callState)
-            _inCall.Add(device);
+        _inCall.Add(device);
+        UpdatePauses();
     }
 
     private async Task LeaveCall(Device device)
@@ -396,8 +388,8 @@ internal class StateManager
             await item.RemoveEndpoint(_client, device.Configuration!.Endpoint!);
         }
 
-        lock (_callState)
-            _inCall.Remove(device);
+        _inCall.Remove(device);
+        UpdatePauses();
     }
 
     private async Task RejectCall()
@@ -409,11 +401,15 @@ internal class StateManager
 
         var callingDevice = _callingDevice;
 
-        await CancelCall();
+        // The caller's ambient sound stays paused from the call to the tone.
+        using (_audioSender.Interrupt(callingDevice.DeviceId))
+        {
+            await CancelCall();
 
-        await callingDevice.SetRedLed(_client, Constants.CallRejectedAction);
+            await callingDevice.SetRedLed(_client, Constants.CallRejectedAction);
 
-        _playbackManager.StartPlayback([callingDevice], Constants.AudioFiles.Rejected);
+            _playbackManager.StartPlayback([callingDevice], Constants.AudioFiles.Rejected);
+        }
     }
 
     private async Task EndCall()
@@ -431,7 +427,25 @@ internal class StateManager
             }
         }
 
-        lock (_callState)
-            _inCall.Clear();
+        _inCall.Clear();
+        UpdatePauses();
+    }
+
+    // Marks, in the sender, each device that has come to call, ring or be in the call, which
+    // pauses its ambient sound, and ends the mark of each that no longer does.
+    private void UpdatePauses()
+    {
+        HashSet<Device> taking = [.. _ringing, .. _inCall];
+        if (_callingDevice != null)
+            taking.Add(_callingDevice);
+
+        foreach (var device in _pauses.Keys.Where(device => !taking.Contains(device)).ToList())
+        {
+            _pauses.Remove(device, out var pause);
+            pause!.Dispose();
+        }
+
+        foreach (var device in taking.Where(device => !_pauses.ContainsKey(device)))
+            _pauses.Add(device, _audioSender.Interrupt(device.DeviceId));
     }
 }

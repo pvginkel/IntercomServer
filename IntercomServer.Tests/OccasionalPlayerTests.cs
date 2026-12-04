@@ -34,7 +34,6 @@ public sealed class OccasionalPlayerTests
         using var log = ServerLog.Capture();
         await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.SettingsAsync());
         await harness.SetOccasionalLoudnessAsync(-26);
-        // An intercom, under a prefix AMBIENT_TOPIC_PREFIXES does not name.
         var intercom = await harness.AddDeviceAsync("0x0a0001");
         await intercom.ComeOnlineAsync();
         var chime = await Tracks.WhiteNoiseAsync("wav", TimeSpan.FromSeconds(0.5));

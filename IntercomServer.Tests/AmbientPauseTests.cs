@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using IntercomServer.Tests.Harness;
+using static IntercomServer.Tests.Harness.Commands;
 
 namespace IntercomServer.Tests;
 
@@ -8,12 +9,14 @@ namespace IntercomServer.Tests;
 /// What the server already sends a device, the doorbell, the ring and a ChatGPT reply, pauses its
 /// ambient sound: the ambient stream sends nothing from that sound's start to its end, and then
 /// resumes where it stopped, with the fade-in, on the device's counter. A ChatGPT conversation's
-/// stream runs from its start to its end, between its replies too, and a sound that replaces
-/// another keeps the pause from one to the other. A pause keeps the playback's track and its
+/// stream runs from its start to its end, between its replies too, a call pauses each intercom
+/// while it calls, rings or is in the call, from the ring to the call's end, and a sound that
+/// replaces another keeps the pause from one to the other, as a reject keeps it from the call to
+/// its tone. A device the call leaves out plays on. A pause keeps the playback's track and its
 /// switch, and any stop during it ends the playback with nothing more sent, the switch off at
 /// once. Of these, only the doorbell reaches a device that is no intercom, through its
-/// <c>pa</c>, so the ring and the reply reach an intercom under the test's
-/// <c>AMBIENT_TOPIC_PREFIXES</c>. The resume's lead is <c>PacingTests</c>'.
+/// <c>pa</c>, so the ring, the call and the reply pause an intercom. The resume's lead is
+/// <c>PacingTests</c>'.
 /// </summary>
 public sealed class AmbientPauseTests
 {
@@ -63,11 +66,9 @@ public sealed class AmbientPauseTests
     }
 
     [Fact]
-    public async Task The_ring_pauses_the_ambient_sound_of_a_device_with_a_microphone_until_the_call_is_cancelled()
+    public async Task The_ring_pauses_the_ambient_sound_of_an_intercom_until_the_call_is_cancelled()
     {
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?> { ["AMBIENT_TOPIC_PREFIXES"] = TestDevice.IntercomPrefix }
-        );
+        await using var harness = await ServerHarness.StartAsync();
         var caller = await harness.AddDeviceAsync("0x0a0001");
         var called = await harness.AddDeviceAsync("0x0a0002");
         await caller.ComeOnlineAsync();
@@ -94,54 +95,136 @@ public sealed class AmbientPauseTests
     }
 
     [Fact]
+    public async Task A_call_pauses_the_ambient_sound_of_each_intercom_in_it_from_its_ring_to_its_end_and_one_the_answer_leaves_out_resumes_at_the_answer()
+    {
+        await using var harness = await ServerHarness.StartAsync();
+        var caller = await harness.AddDeviceAsync("0x0a0001");
+        var answerer = await harness.AddDeviceAsync("0x0a0002");
+        var other = await harness.AddDeviceAsync("0x0a0003");
+        TestDevice[] intercoms = [caller, answerer, other];
+        foreach (var intercom in intercoms)
+            await AmbientIntercomAsync(harness, intercom);
+        // Not an intercom, so the call does not ring it.
+        var toilet = await harness.AddToiletAsync(ToiletId);
+        var rain = await Tracks.WhiteNoiseAsync("wav", TrackLength);
+        await harness.UploadAsync("Rain", rain);
+        TestDevice[] devices = [.. intercoms, toilet];
+
+        foreach (var device in devices)
+            await harness.PlayAmbientAsync(device);
+        await Task.Delay(TimeSpan.FromSeconds(0.8), TestContext.Current.CancellationToken);
+        var requested = Stopwatch.GetTimestamp();
+        await Calls.RequestAsync(caller, answerer, other);
+        // The ring plays a second before the answer, and the call a second after it.
+        await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        await Calls.AnswerAsync(caller, answerer, other);
+        await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        var ended = Stopwatch.GetTimestamp();
+        await Calls.EndAsync(caller, caller, answerer);
+        await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
+        var packets = new Dictionary<TestDevice, List<AudioPacket>>();
+        foreach (var device in devices)
+        {
+            packets[device] = device.TakeArrivedPackets();
+            await harness.EndAmbientAsync(device);
+            packets[device].AddRange(await AmbientAudio.RestAsync(device));
+        }
+
+        foreach (var device in devices)
+            AmbientAudio.AssertNumbered(packets[device], first: 0);
+        var track = await AmbientAudio.DecodedAsync(rain, LivePlayback.Format);
+        var ring = await BuiltInSounds.DecodedAsync(harness, Constants.AudioFiles.Ring, LivePlayback.Format);
+
+        // The caller is sent no ring: its ambient sound stops as it places the call, and resumes
+        // once the call has ended. What arrived after the click was on its way at the click.
+        var resumed = packets[caller].FindIndex(packet => packet.ReceivedAt > ended);
+        Assert.True(resumed > 0, "No ambient packet reached the caller after the call had ended.");
+        AssertPausedAndResumed(packets[caller], resumed, resumed, track, IntercomFade);
+        Assert.All(
+            packets[caller].Take(resumed),
+            packet => Assert.True(
+                Stopwatch.GetElapsedTime(requested, packet.ReceivedAt) < TimeSpan.FromSeconds(0.5),
+                $"An ambient packet reached the caller {Stopwatch.GetElapsedTime(requested, packet.ReceivedAt).TotalMilliseconds:0} ms after it placed the call."
+            )
+        );
+
+        // The answerer's stays paused past the ring, until the call has ended.
+        var (start, end) = AmbientAudio.FindSound(packets[answerer], ring, looped: true);
+        AssertPausedAndResumed(packets[answerer], start, end, track, IntercomFade);
+        Assert.True(packets[answerer][end].ReceivedAt > ended, "The answerer's ambient sound resumed during the call.");
+
+        // The answer leaves the other rung intercom out of the call, which goes on without it.
+        (start, end) = AmbientAudio.FindSound(packets[other], ring, looped: true);
+        AssertPausedAndResumed(packets[other], start, end, track, IntercomFade);
+        Assert.True(
+            packets[other][end].ReceivedAt < ended,
+            "The ambient sound of the intercom the answer left out resumed only at the call's end."
+        );
+
+        // A device the call leaves out plays on throughout: one playback, with no pause.
+        AmbientAudio.AssertOnePlayback(
+            AmbientAudio.Samples(packets[toilet]),
+            await AmbientAudio.DecodedAsync(rain, DeviceApi.ToiletFormat),
+            AmbientAudio.Fade,
+            fadedOut: true
+        );
+    }
+
+    [Fact]
     public async Task A_sound_that_replaces_another_keeps_the_ambient_sound_paused_from_one_to_the_other()
     {
-        // At 48 kHz, which no server decodes the built-in sounds in at its start, each sound's
+        // At 48 kHz, which no server decodes the built-in sounds in at its start, the doorbell's
         // decode lies between its start and its first packet: unpaused there, the ambient sound
-        // would play between the ring and the doorbell that replaces it.
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?> { ["AMBIENT_TOPIC_PREFIXES"] = TestDevice.IntercomPrefix }
-        );
+        // would play between the rejected tone and the doorbell that replaces it. The reject has
+        // ended the call by then, so the sounds alone pause the caller's ambient sound.
+        await using var harness = await ServerHarness.StartAsync();
         var caller = await harness.AddDeviceAsync("0x0a0001");
         var called = await harness.AddDeviceAsync("0x0a0002");
-        await caller.ComeOnlineAsync();
-        var configuration = called.DefaultConfiguration();
+        await AmbientIntercomAsync(harness, called);
+        var configuration = caller.DefaultConfiguration();
         configuration["audio_formats"]!["out"]!["sample_rate"] = DeviceApi.ToiletFormat.SampleRate;
-        await AmbientIntercomAsync(harness, called, configuration);
+        await AmbientIntercomAsync(harness, caller, configuration);
         var rain = await Tracks.WhiteNoiseAsync("wav", TrackLength);
         await harness.UploadAsync("Rain", rain);
         var track = await AmbientAudio.DecodedAsync(rain, DeviceApi.ToiletFormat);
+        var rejected = await BuiltInSounds.DecodedAsync(harness, Constants.AudioFiles.Rejected, DeviceApi.ToiletFormat);
 
-        await harness.PlayAmbientAsync(called);
-        var packets = await called.NextPacketsAsync(AmbientAudio.Packets(TimeSpan.FromSeconds(0.8)));
+        await harness.PlayAmbientAsync(caller);
+        var packets = await caller.NextPacketsAsync(AmbientAudio.Packets(TimeSpan.FromSeconds(0.8)));
         await Calls.RequestAsync(caller, called);
-        packets.AddRange(await called.NextPacketsAsync(AmbientAudio.Packets(TimeSpan.FromSeconds(1))));
+        // What the stream had sent ahead of the call, which pauses it.
+        await Task.Delay(TimeSpan.FromSeconds(0.5), TestContext.Current.CancellationToken);
+        packets.AddRange(caller.TakeArrivedPackets());
+        await called.LongClickAsync();
+        await caller.ExpectCommandsAsync(RedLed(Led.Off), RedLed(Led.Rejected));
+        // Nothing of the ambient sound comes between the call and the tone. The doorbell
+        // replaces the tone as it plays.
+        var untilTone = await AmbientAudio.UntilSoundAsync(caller, rejected);
+        Assert.True(untilTone.Count == 1, $"{untilTone.Count - 1} packets came between the call and the rejected tone.");
+        packets.AddRange(untilTone);
         await harness.RingDoorbellAsync();
         packets.AddRange(
-            await called.NextPacketsAsync(AmbientAudio.Packets(BuiltInSounds.DoorbellLength + TimeSpan.FromSeconds(1.5)))
+            await caller.NextPacketsAsync(AmbientAudio.Packets(BuiltInSounds.DoorbellLength + TimeSpan.FromSeconds(1.5)))
         );
-        await harness.EndAmbientAsync(called);
-        packets.AddRange(await AmbientAudio.RestAsync(called));
+        await harness.EndAmbientAsync(caller);
+        packets.AddRange(await AmbientAudio.RestAsync(caller));
 
         AmbientAudio.AssertNumbered(packets, first: 0);
-        var ring = await BuiltInSounds.DecodedAsync(harness, Constants.AudioFiles.Ring, DeviceApi.ToiletFormat);
         var doorbell = await BuiltInSounds.DecodedAsync(harness, Constants.AudioFiles.Doorbell, DeviceApi.ToiletFormat);
-        var (ringStart, ringEnd) = AmbientAudio.FindSound(packets, ring, looped: true);
+        var (rejectedStart, rejectedEnd) = AmbientAudio.FindSound(packets, rejected, looped: false);
         var (doorbellStart, doorbellEnd) = AmbientAudio.FindSound(packets, doorbell, looped: false);
         Assert.True(
-            doorbellStart == ringEnd,
-            $"Packets {ringEnd} to {doorbellStart} lie between the ring's last and the doorbell's first."
+            doorbellStart == rejectedEnd,
+            $"Packets {rejectedEnd} to {doorbellStart} lie between the rejected tone's last and the doorbell's first."
         );
         AssertWhole(packets, doorbellStart, doorbellEnd, doorbell);
-        AssertPausedAndResumed(packets, ringStart, doorbellEnd, track, AmbientAudio.Fade);
+        AssertPausedAndResumed(packets, rejectedStart, doorbellEnd, track, AmbientAudio.Fade);
     }
 
     [Fact]
     public async Task A_ChatGPT_reply_s_stream_pauses_the_ambient_sound_from_its_start_to_its_end_between_its_replies_too()
     {
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?> { ["AMBIENT_TOPIC_PREFIXES"] = TestDevice.IntercomPrefix }
-        );
+        await using var harness = await ServerHarness.StartAsync();
         var device = await harness.AddDeviceAsync("0x0a0001");
         await AmbientIntercomAsync(harness, device);
         var rain = await Tracks.WhiteNoiseAsync("wav", TrackLength);

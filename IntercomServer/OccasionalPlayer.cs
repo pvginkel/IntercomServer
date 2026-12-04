@@ -37,7 +37,6 @@ internal sealed class OccasionalPlayer(
     DeviceManager devices,
     AmbientPlayer ambient,
     ConversationManager conversations,
-    StateManager state,
     ServerSettings settings
 ) : IHostedService
 {
@@ -315,13 +314,11 @@ internal sealed class OccasionalPlayer(
     }
 
     // A ChatGPT conversation marks its sound only once its session with OpenAI is up, so the
-    // conversation is asked too; and a call's audio goes from device to device, marked by
-    // nothing the sender holds, so the call state is asked too.
+    // conversation is asked too. A call marks each device in it from its ring to its end.
     private bool Idle(Device device) =>
         !ambient.HasPlayback(device)
         && sender.Uninterrupted(device.DeviceId).IsCompleted
-        && !conversations.IsChatting(device)
-        && !state.TakesPartInCall(device);
+        && !conversations.IsChatting(device);
 
     /// <summary>
     /// Sends <paramref name="pcm"/> once, in chunks of <see cref="Constants.AudioChunkSize"/>,

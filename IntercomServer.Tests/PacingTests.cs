@@ -270,9 +270,7 @@ public sealed class PacingTests
     [Fact]
     public async Task After_a_pause_the_device_s_buffer_drained_in_the_ambient_sound_resumes_with_its_prebuffer_spread_over_about_100_ms()
     {
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?> { ["AMBIENT_TOPIC_PREFIXES"] = TestDevice.IntercomPrefix }
-        );
+        await using var harness = await ServerHarness.StartAsync();
         var device = await harness.AddDeviceAsync("0x0a0001");
         await device.ComeOnlineAsync();
         await harness.AwaitDeviceAsync(device.DeviceId, listed => listed.Online);

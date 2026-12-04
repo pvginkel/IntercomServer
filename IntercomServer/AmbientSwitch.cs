@@ -9,9 +9,10 @@ namespace IntercomServer;
 
 /// <summary>
 /// The "Ambient sound" switch and the "Ambient track" sensor Home Assistant shows, through MQTT
-/// discovery, on the page of each device under <see cref="AmbientConfiguration.TopicPrefixes"/>.
-/// Their discovery goes out, retained, as the server reads such a device's configuration, and is
-/// emptied when the device is removed. The device's state goes out, retained, on
+/// discovery, on the page of each device that advertises an <c>audio_formats.out</c>
+/// (<see cref="Device.HasSpeaker"/>). Their discovery goes out, retained, as the server reads such
+/// a device's configuration, and is emptied as it reads one that advertises no <c>out</c> and when
+/// the device is removed. The device's state goes out, retained, on
 /// <c>intercom/server/devices/&lt;device_id&gt;/state</c> as its playback's sound begins and as
 /// the playback ends, whatever started or stopped it, and as a start from the switch is refused.
 /// The switch's <c>ON</c> and <c>OFF</c> come on <c>…/set/ambient</c>. Both entities are available
@@ -33,7 +34,6 @@ internal sealed class AmbientSwitch : IHostedService
     private const string NodeId = "intercom_server";
 
     private readonly IMqttClient _client;
-    private readonly AmbientConfiguration _configuration;
     private readonly DeviceManager _devices;
     private readonly AmbientPlayer _player;
 
@@ -42,19 +42,14 @@ internal sealed class AmbientSwitch : IHostedService
         Channel.CreateUnbounded<(string, bool)>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _publishing;
 
-    public AmbientSwitch(IMqttClient client, AmbientConfiguration configuration, DeviceManager devices, AmbientPlayer player)
+    public AmbientSwitch(IMqttClient client, DeviceManager devices, AmbientPlayer player)
     {
         _client = client;
-        _configuration = configuration;
         _devices = devices;
         _player = player;
 
         player.PlayingChanged += (_, e) => Publish(e.Device.DeviceId, discover: false);
-        devices.DeviceRemoved += (_, e) =>
-        {
-            if (configuration.TopicPrefixes.Contains(e.Device.TopicPrefix))
-                Publish(e.Device.DeviceId, discover: true);
-        };
+        devices.DeviceRemoved += (_, e) => Publish(e.Device.DeviceId, discover: true);
 
         _publishing = Task.Run(PublishAllAsync);
     }
@@ -81,13 +76,10 @@ internal sealed class AmbientSwitch : IHostedService
 
     /// <summary>
     /// Publishes the discovery and the state of <paramref name="device"/>, its switch off as the
-    /// server has just found it, or as the configuration it re-read says.
+    /// server has just found it, or as the configuration it re-read says; or empties them, as its
+    /// configuration advertises no <c>out</c>, which an earlier one may have.
     /// </summary>
-    public void HandleConfiguration(Device device)
-    {
-        if (_configuration.TopicPrefixes.Contains(device.TopicPrefix))
-            Publish(device.DeviceId, discover: true);
-    }
+    public void HandleConfiguration(Device device) => Publish(device.DeviceId, discover: true);
 
     /// <summary>
     /// Starts or stops the ambient sound on the device <paramref name="deviceId"/>, as the switch's
@@ -193,11 +185,11 @@ internal sealed class AmbientSwitch : IHostedService
         }
     }
 
-    // The device of the id, while it is known and under an ambient prefix, and the unique_id of
-    // its configuration, which puts its entities on its page.
+    // The device of the id, while it is known and advertises an out, and the unique_id of its
+    // configuration, which puts its entities on its page.
     private (Device Device, string UniqueId)? Discoverable(string deviceId)
     {
-        if (!_devices.TryGet(deviceId, out var device) || !_configuration.TopicPrefixes.Contains(device.TopicPrefix))
+        if (!_devices.TryGet(deviceId, out var device) || !device.HasSpeaker)
             return null;
 
         if (device.Configuration?.UniqueId is not { Length: > 0 } uniqueId)
