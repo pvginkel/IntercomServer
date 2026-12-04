@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Serilog;
 
 namespace IntercomServer.Utils;
 
@@ -8,11 +9,15 @@ namespace IntercomServer.Utils;
 /// <see cref="Data"/> for each one (with the source endpoint, so consumers can tell
 /// streams apart), and it can send datagrams on the same socket. Packet payloads are
 /// passed through verbatim; any framing (such as a sequence header) is the caller's
-/// concern.
+/// concern. Receiving ends at <see cref="Dispose"/>; anything else that ends it, a consumer of
+/// <see cref="Data"/> that throws among it, is logged as an error, and nothing is received after.
 /// </summary>
 public sealed class UdpAudioServer : IDisposable
 {
+    private static readonly ILogger Logger = Log.ForContext<UdpAudioServer>();
+
     private readonly UdpClient _client;
+    private readonly int _port;
     private readonly Queue<(IPEndPoint EndPoint, byte[] Data)> _sendQueue = new();
     private readonly Lock _syncRoot = new();
     private readonly CancellationTokenSource _cts = new();
@@ -25,6 +30,7 @@ public sealed class UdpAudioServer : IDisposable
     public UdpAudioServer(int port)
     {
         _client = new UdpClient(port);
+        _port = LocalEndPoint.Port;
 
         _ = ReceiveLoop();
     }
@@ -47,6 +53,15 @@ public sealed class UdpAudioServer : IDisposable
         catch (ObjectDisposedException)
         {
             // Shutting down.
+        }
+        catch (Exception ex)
+        {
+            // Nothing starts the loop again, so the datagrams that come after it go unread.
+            Logger.Error(
+                ex,
+                "The UDP audio server on port {Port} stopped receiving; no device's microphone reaches the server until it restarts",
+                _port
+            );
         }
     }
 
