@@ -91,6 +91,14 @@ Once the microphone stops going to the model, the server logs one line on it: it
 many were lost and how many out of order, and their RMS level at the 10th percentile, the median,
 the 90th percentile and the loudest. The line holds no audio.
 
+Two ways the model can stop hearing the device are logged. A send to Live that has not returned
+within 5 s is logged as a warning naming the session, which the log ties to its device when OpenAI
+starts it, the message's type, and whether the send is in the socket, waiting for OpenAI to read
+the connection, or queued behind the send that is; once it ends, a second warning says how long it
+took. The UDP audio server, which receives every device's microphone, logs an error when its
+receive loop stops on anything but the server's shutdown. Nothing is received after that, so no
+conversation hears its device until the server restarts.
+
 ### The mic gate
 
 The device's microphone hears its own speaker, so a noise gate keeps the model's echo of its own
