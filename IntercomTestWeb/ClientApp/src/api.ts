@@ -32,6 +32,8 @@ export const api = {
     send('POST', `/devices/${id(device)}/volume`, { volume }),
   setEnabled: (device: string, enabled: boolean) =>
     send('POST', `/devices/${id(device)}/enabled`, { enabled }),
+  playOccasionalSoundOn: (device: string) =>
+    send('POST', `/devices/${id(device)}/occasional-sound`),
   identify: (device: string) => send('POST', `/devices/${id(device)}/identify`),
   restart: (device: string) => send('POST', `/devices/${id(device)}/restart`),
   setAudioConfig: (device: string, config: AudioConfiguration) =>
@@ -57,5 +59,6 @@ export const api = {
     send('POST', `/sim-devices/${id(device)}/pod-endpoint`, { enabled }),
 
   doorbell: () => send('POST', '/server/doorbell'),
+  playOccasionalSound: () => send('POST', '/server/occasional-sound'),
   setAutoAccept: (enabled: boolean) => send('POST', '/server/auto-accept', { enabled }),
 };

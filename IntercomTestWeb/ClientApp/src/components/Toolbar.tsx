@@ -21,6 +21,9 @@ export function Toolbar() {
       <button disabled={busy} onClick={() => run(() => api.doorbell())}>
         Doorbell
       </button>
+      <button disabled={busy} onClick={() => run(() => api.playOccasionalSound())}>
+        Play Occasional Sound
+      </button>
       <label className="checkbox">
         <input
           type="checkbox"

@@ -35,6 +35,11 @@ public static class ApiEndpoints
         );
 
         api.MapPost(
+            "/devices/{id}/occasional-sound",
+            (string id, MqttControlService mqtt) => Run(() => mqtt.PlayOccasionalSoundAsync(id))
+        );
+
+        api.MapPost(
             "/devices/{id}/identify",
             (string id, MqttControlService mqtt) => Run(() => mqtt.IdentifyAsync(id))
         );
@@ -127,6 +132,11 @@ public static class ApiEndpoints
         api.MapPost(
             "/server/doorbell",
             (MqttControlService mqtt) => Run(() => mqtt.RingDoorbellAsync())
+        );
+
+        api.MapPost(
+            "/server/occasional-sound",
+            (MqttControlService mqtt) => Run(() => mqtt.PlayOccasionalSoundAsync())
         );
 
         api.MapPost(

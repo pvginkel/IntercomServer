@@ -87,6 +87,12 @@ export function RealDeviceCard({ device }: { device: RealDevice }) {
         >
           Configure
         </button>
+        <button
+          disabled={offline || busy}
+          onClick={() => run(() => api.playOccasionalSoundOn(device.id))}
+        >
+          Play Occ. Sound
+        </button>
         <button disabled={offline || busy} onClick={() => run(() => api.identify(device.id))}>
           Identify
         </button>
