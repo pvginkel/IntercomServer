@@ -287,7 +287,14 @@ public sealed class AmbientSwitchTests
         await using var harness = await ServerHarness.StartAsync(
             services: services => services.AddSingleton(new AudioDecoder(ffmpeg.Executable))
         );
-        var toilet = await harness.AddToiletAsync("0x0b0001");
+        // Firmware that publishes no capabilities and has no microphone gets no doorbell, so the
+        // toilet's first packet is the released start's.
+        var toilet = await harness.AddDeviceAsync("0x0b0001", DeviceApi.ToiletPrefix);
+        var configuration = DeviceApi.ToiletConfiguration(toilet);
+        configuration.Remove("capabilities");
+        await toilet.PublishConfigurationAsync(configuration);
+        await toilet.PublishStateAsync();
+        await harness.AwaitDeviceAsync(toilet.DeviceId, device => device.Online);
         var intercom = await harness.AddDeviceAsync("0x0a0001");
         await intercom.ComeOnlineAsync();
         // Small enough for FFmpeg's input pipe to take whole while FFmpeg is held.
