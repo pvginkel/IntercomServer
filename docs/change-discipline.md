@@ -97,9 +97,11 @@ call state machine comes after a test that pins today's behaviour of what it tou
 
 **Real systems, no fakes**: an MQTTnet broker started in the test process, a localhost UDP
 listener, a temporary data directory, the real FFmpeg, tokens signed by a key the tests make, and
-an MCP server on localhost (`IntercomServer.Tests/Harness/TestMcpServer.cs`). The ChatGPT bridge's
-conversation with OpenAI is the one part not covered: the suite pins the events the bridge sends
-and reads, never a session.
+an MCP server on localhost (`IntercomServer.Tests/Harness/TestMcpServer.cs`). The one stand-in is
+for OpenAI's Live API (`IntercomServer.Tests/Harness/FakeLive.cs`), which takes a session start and
+answers none, or refuses it, so the suite pins how the server handles a start that hangs or fails.
+The ChatGPT bridge's conversation with OpenAI is the one part not covered: the suite pins the
+events the bridge sends and reads, never a session.
 
 **The suite** is `IntercomServer.Tests`, on xUnit v3. `kc project test` runs it in the `dotnet`
 sidecar, with the FFmpeg `kc project setup` installs there, and the Jenkins `Test` stage installs

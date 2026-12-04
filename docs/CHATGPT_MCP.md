@@ -20,8 +20,8 @@ give that assistant extra abilities by plugging in **MCP servers**.
 
 The feature is **off** until an OpenAI API key is present. Configuration is read
 from environment variables (same style as the existing `MQTT_*` settings). A missing close-out
-prompt, a close-out timeout of zero or below, or a negative attack, hold or pre-roll of the mic
-gate stops the server at its start, naming the setting.
+prompt, a close-out or start timeout of zero or below, or a negative attack, hold or pre-roll of the
+mic gate stops the server at its start, naming the setting.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -33,6 +33,8 @@ gate stops the server at its start, naming the setting.
 | `CHATGPT_BACKEND_INSTRUCTIONS_FILE` | no | — | Path to the backend's prompt; read at startup, as the voice's is, with a built‑in one in its place and the same placeholders. |
 | `CHATGPT_CLOSE_OUT_PROMPT_FILE` | **yes** (when enabled) | — | Path to a file containing the free‑form instruction for the backend's last turn, the **close‑out** (see *The close-out* below); read at startup. **Required** whenever `OPENAI_API_KEY` is set — there is no built‑in default, and the app refuses to start without it. |
 | `CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS` | no | `30` | Hard cap on the background close‑out (see *The close-out* below). Generous by default because close‑out may make MCP tool calls (e.g. sending an email). Must be greater than zero. |
+| `CHATGPT_START_TIMEOUT_SECONDS` | no | `10` | Time limit on OpenAI's start of a conversation's session (see *How a conversation runs*). A start takes a second or so; one OpenAI does not answer within the limit fails, logged as an error, and the device is reset. Must be greater than zero. |
+| `CHATGPT_LIVE_URL` | no | `wss://api.openai.com/v1/live/sessions` | The Live API's address, a `ws://` or `wss://` one. Production leaves it unset; the test suite points it at a stand-in for OpenAI. |
 | `CHATGPT_LOCALE` | no | host culture | Culture used to format substituted values such as `{NOW}` (e.g. `nl-NL`). |
 | `CHATGPT_MIC_GATE_THRESHOLD` | no | `500` | The mic gate's threshold (see *The mic gate*): the microphone's RMS level, on the scale of 16-bit samples, that counts as loud. `500` is about −36 dBFS. `0` or below turns the gate off. |
 | `CHATGPT_MIC_GATE_ATTACK_MS` | no | `60` | How long, in milliseconds, the microphone must stay at or above the threshold before the gate opens. Must not be negative. |
@@ -55,6 +57,13 @@ Under the hood the server opens the conversation, tells the device to stream its
 UDP) to an audio endpoint the server exposes, and starts a session of OpenAI's Live API over a
 WebSocket (`wss://api.openai.com/v1/live/sessions`), authenticated with `OPENAI_API_KEY`. The
 model's spoken reply streams back to the device over the same path used for ring tones.
+
+OpenAI takes a second or so to start the session, and the server waits for it off its MQTT
+handler, so every device's messages are handled meanwhile: a doorbell, another device's call, or
+the device's own short press, which hangs up the conversation as it starts. A start OpenAI does not
+answer within `CHATGPT_START_TIMEOUT_SECONDS` fails, as one OpenAI refuses does, and the device is
+reset, unless the device has hung up in the meantime: then its hang-up has reset it already, and a
+conversation it has started since is left as it is.
 
 A session runs at one PCM rate in both directions: 16 kHz for a microphone at or below 16 kHz,
 24 kHz for any other. The microphone is resampled to that rate where it differs, so an intercom's
