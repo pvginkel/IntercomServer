@@ -20,7 +20,7 @@ internal sealed class ServerSettings(DataConfiguration data) : IHostedService
     public const double DefaultOccasionalLoudness = -20;
 
     /// <summary>The quietest the occasional sound's loudness may be set to, in LUFS.</summary>
-    public const double QuietestOccasionalLoudness = -40;
+    public const double QuietestOccasionalLoudness = -60;
 
     /// <summary>The loudest the occasional sound's loudness may be set to, in LUFS.</summary>
     public const double LoudestOccasionalLoudness = -10;

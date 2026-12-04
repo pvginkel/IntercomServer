@@ -16,7 +16,7 @@ public sealed record ActionRequest(string Action);
 
 public sealed record AutoAcceptRequest(bool Enabled);
 
-// The occasional sound's loudness, in LUFS, which IntercomServer takes from -40 to -10.
+// The occasional sound's loudness, in LUFS, which IntercomServer takes from -60 to -10.
 public sealed record OccasionalLoudnessRequest(double Loudness);
 
 // GET /api/devices snapshot. The browser primarily builds its state from the /ws/events replay; this

@@ -41,7 +41,7 @@ export function Toolbar() {
         Occasional Loudness
         <input
           type="range"
-          min={-40}
+          min={-60}
           max={-10}
           step={1}
           value={loudness ?? -20}

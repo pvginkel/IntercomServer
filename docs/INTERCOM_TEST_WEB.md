@@ -24,7 +24,7 @@ Features to preserve (all of them):
 - **AEC test** tool: record a sample, play it to a device, capture the loopback,
   and visualize it live as a waveform or FFT spectrogram.
 - Server-level commands: ring doorbell, auto-accept toggle, play the occasional sound now, and
-  its loudness: the toolbar's **Occasional Loudness** slider, from −40 to −10 LUFS in steps of
+  its loudness: the toolbar's **Occasional Loudness** slider, from −60 to −10 LUFS in steps of
   1, sends its value on release and shows the one the server publishes on
   `intercom/server/state`, disabled until the server has published one.
 - Background **audio recorder** (dumps incoming device audio to timestamped WAVs).
@@ -165,7 +165,7 @@ by the project owner.
 | `POST /api/sim-devices/{id}/action` | `click` / `long_click`. |
 | `POST /api/server/doorbell` | Ring doorbell. |
 | `POST /api/server/occasional-sound` | Play the server's occasional sound now, on a speaker it draws. |
-| `POST /api/server/occasional-loudness` | `{ "loudness": -20 }`: set the loudness, in LUFS, the server levels every occasional sound to from its next one; the server takes −40 to −10. |
+| `POST /api/server/occasional-loudness` | `{ "loudness": -20 }`: set the loudness, in LUFS, the server levels every occasional sound to from its next one; the server takes −60 to −10. |
 | `POST /api/server/auto-accept` | Toggle auto-accept. |
 | `POST /api/aec/{record\|play\|clear}` | AEC sample control. |
 | `POST /api/aec/device` · `POST /api/aec/mode` | Select target device · waveform/spectrogram. |

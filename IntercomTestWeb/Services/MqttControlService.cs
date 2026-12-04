@@ -268,7 +268,7 @@ public sealed partial class MqttControlService(
         _client.PublishStringAsync($"intercom/server/devices/{id}/set/play_occasional_sound", "true");
 
     // The loudness, in LUFS, the server levels every occasional sound to from its next one. The
-    // server takes -40 to -10, keeps it across its restarts and publishes it on its state, which
+    // server takes -60 to -10, keeps it across its restarts and publishes it on its state, which
     // is where the browser's value comes from.
     public Task SetOccasionalLoudnessAsync(double loudness) =>
         _client.PublishStringAsync(

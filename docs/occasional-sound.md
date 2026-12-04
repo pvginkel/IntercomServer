@@ -78,11 +78,11 @@ The loudness every occasional sound is levelled to is a setting the server keeps
 not in its environment. IntercomTestWeb's **Occasional Loudness** slider, beside **Play Occasional
 Sound**, sets it.
 
-- **The set.** `intercom/server/set/occasional_loudness` with a loudness in LUFS, from `-40` to
+- **The set.** `intercom/server/set/occasional_loudness` with a loudness in LUFS, from `-60` to
   `-10`, whole or fractional, such as `-23.5`, sets it, and the server logs `The occasional sound's
   loudness is <loudness> LUFS from its next sound`. A payload that is not such a number is
   ignored, logging the warning `Ignoring the occasional loudness <payload> on <topic>, which is not
-  a loudness from -40 to -10 LUFS`. A retained set would set it again each time the server
+  a loudness from -60 to -10 LUFS`. A retained set would set it again each time the server
   subscribes, over whatever was set since, so it is ignored, logging `Ignoring the retained
   occasional loudness <payload> on <topic>`.
 - **From the next sound.** A sound takes the loudness its start finds: one playing keeps its
@@ -90,7 +90,7 @@ Sound**, sets it.
 - **Kept.** The server keeps it in `<DATA_DIR>/settings.json`, as `{"occasional_loudness": -23.5}`,
   written whole to a temporary file and renamed over the last, so it holds across a restart.
   Never set, it is −20 LUFS. A file that holds no JSON object, or a loudness that is no number
-  from −40 to −10, is ignored at the start with a warning naming it, and the loudness is −20
+  from −60 to −10, is ignored at the start with a warning naming it, and the loudness is −20
   until it is set, which writes the file anew.
 - **Published.** The server publishes it, retained, on `intercom/server/state`, as
   `{"occasional_loudness": -23.5}`: at each connect, before it subscribes, and at each set. That

@@ -8,7 +8,7 @@ namespace IntercomServer.Tests;
 /// <summary>
 /// The occasional sound's loudness, a setting the server keeps at run time: −20 LUFS until it is
 /// set on <c>intercom/server/set/occasional_loudness</c>, as IntercomTestWeb's slider sets it, to
-/// a loudness from −40 to −10 LUFS, whole or fractional; kept in <c>&lt;DATA_DIR&gt;/settings.json</c>
+/// a loudness from −60 to −10 LUFS, whole or fractional; kept in <c>&lt;DATA_DIR&gt;/settings.json</c>
 /// across a restart; and published, retained, on <c>intercom/server/state</c> at each connect and
 /// each change. A set that is retained, or not such a loudness, is ignored and logged, and so is
 /// a settings file that does not hold one. A sound takes the loudness its start finds, and plays
@@ -96,11 +96,11 @@ public sealed class OccasionalLoudnessTests
     }
 
     [Theory]
-    [InlineData("-40", -40.0)]
+    [InlineData("-60", -60.0)]
     [InlineData("-10", -10.0)]
     [InlineData("-23.5", -23.5)]
     [InlineData("-1.5e1", -15.0)]
-    public async Task A_loudness_from_minus_40_to_minus_10_LUFS_whole_or_fractional_is_taken_and_logged(string payload, double loudness)
+    public async Task A_loudness_from_minus_60_to_minus_10_LUFS_whole_or_fractional_is_taken_and_logged(string payload, double loudness)
     {
         using var log = ServerLog.Capture();
         await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.TriggeredSettingsAsync());
@@ -119,14 +119,14 @@ public sealed class OccasionalLoudnessTests
     }
 
     [Theory]
-    [InlineData("-40.5")]
+    [InlineData("-60.5")]
     [InlineData("-9.9")]
     [InlineData("0")]
     [InlineData("loud")]
     [InlineData("-20 LUFS")]
     [InlineData("NaN")]
     [InlineData("-Infinity")]
-    public async Task A_set_that_is_not_a_loudness_from_minus_40_to_minus_10_LUFS_is_ignored_with_a_warning(string payload)
+    public async Task A_set_that_is_not_a_loudness_from_minus_60_to_minus_10_LUFS_is_ignored_with_a_warning(string payload)
     {
         using var log = ServerLog.Capture();
         await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.TriggeredSettingsAsync());
@@ -135,7 +135,7 @@ public sealed class OccasionalLoudnessTests
 
         await harness.PublishAsync(OccasionalSounds.LoudnessTopic, payload);
         await log.LoggedAsync<Server>(
-            $"Ignoring the occasional loudness {payload} on {OccasionalSounds.LoudnessTopic}, which is not a loudness from -40 to -10 LUFS"
+            $"Ignoring the occasional loudness {payload} on {OccasionalSounds.LoudnessTopic}, which is not a loudness from -60 to -10 LUFS"
         );
         await harness.PublishAsync(OccasionalSounds.LoudnessTopic, "-25");
 
