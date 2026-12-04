@@ -34,8 +34,8 @@ tools:
   # change the deploy repo are gated on.
   - use: iac
   # Python 3.13 with uv, for analysing the ChatGPT bridge's debug audio
-  # (CHATGPT_DEBUG_AUDIO_DIR's WAVs) beside scripts/mic_gate_sim.py: numpy and
-  # scipy come through `uv run --with`, which the dev image's bare python3 lacks.
+  # (CHATGPT_DEBUG_AUDIO_DIR's WAVs): numpy and scipy come through
+  # `uv run --with`, which the dev image's bare python3 lacks.
   - use: python
   # The Android SDK, for IntercomClient's build and test verbs. Its sidecar's
   # memory limit counts on the node whenever this environment runs, server-only

@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
-using IntercomServer.ChatGpt;
 using IntercomServer.ChatGpt.Audio;
 using IntercomServer.Tests.Harness;
 using IntercomServer.Utils;
@@ -13,29 +12,24 @@ namespace IntercomServer.Tests;
 /// A ChatGPT conversation's microphone reaches the model whole. It is kept from the moment the
 /// conversation opens, before its session is up, and handed on in the order the device's counter
 /// gives: a packet that comes after a later one stays out of the model's input, and it and the
-/// packets lost are counted. One line per conversation gives the packets and their levels, and
-/// holds no audio. The noise gate hands the model one unbroken stream at the microphone's own
-/// rate, as many bytes as it takes, silence while it is closed. An opening carries the speech's
-/// onset and its run-up in their place, and the gate closes after the hold time below its
-/// threshold. These drive the real microphone over UDP on localhost, and the real gate; the
-/// session that takes the microphone needs OpenAI, which the suite does not cover.
+/// packets lost are counted. The model is handed every other packet as it arrived, loud or quiet,
+/// whatever its size. One line per conversation gives the packets and their levels, and holds no
+/// audio. These drive the real microphone over UDP on localhost; the session that takes the
+/// microphone needs OpenAI, which the suite does not cover.
 /// </summary>
 public sealed class ConversationMicrophoneTests
 {
-    private const int SampleRate = 16000;
     private const string DeviceId = "0x0a0001";
 
     // 20 ms at 16 kHz.
     private const int PacketSamples = 320;
-
-    private static readonly ChatGptConfiguration GateOff = new() { MicGateThreshold = 0 };
 
     [Fact]
     public async Task The_microphone_is_kept_from_the_conversation_s_opening_and_handed_on_in_the_device_s_order()
     {
         using var server = new UdpAudioServer(0);
         using var device = new MicrophoneDevice(server);
-        var microphone = new Microphone(server, device.Endpoint, DeviceId, SampleRate, GateOff);
+        var microphone = new Microphone(server, device.Endpoint, DeviceId);
         var arrived = Arrivals(server);
 
         for (var index = 0u; index < 5; index++)
@@ -58,7 +52,7 @@ public sealed class ConversationMicrophoneTests
         using var server = new UdpAudioServer(0);
         using var device = new MicrophoneDevice(server);
         using var other = new MicrophoneDevice(server);
-        var microphone = new Microphone(server, device.Endpoint, DeviceId, SampleRate, GateOff);
+        var microphone = new Microphone(server, device.Endpoint, DeviceId);
 
         uint[] indices = [0, 1, 3, 2, 4, 7];
         foreach (var index in indices)
@@ -100,7 +94,7 @@ public sealed class ConversationMicrophoneTests
         using var log = ServerLog.Capture();
         using var server = new UdpAudioServer(0);
         using var device = new MicrophoneDevice(server);
-        var microphone = new Microphone(server, device.Endpoint, DeviceId, SampleRate, GateOff);
+        var microphone = new Microphone(server, device.Endpoint, DeviceId);
         var arrived = Arrivals(server);
 
         await device.SendAsync(0, Pcm(100));
@@ -118,152 +112,34 @@ public sealed class ConversationMicrophoneTests
     }
 
     [Fact]
-    public async Task The_model_is_handed_the_gate_s_stream_which_opens_at_the_default_threshold_of_500()
+    public async Task The_model_is_handed_each_packet_as_it_arrived_loud_or_quiet_whatever_its_size()
     {
         using var log = ServerLog.Capture();
         using var server = new UdpAudioServer(0);
         using var device = new MicrophoneDevice(server);
-        var microphone = new Microphone(
-            server,
-            device.Endpoint,
-            DeviceId,
-            SampleRate,
-            new ChatGptConfiguration()
-        );
+        var microphone = new Microphone(server, device.Endpoint, DeviceId);
 
-        // Below the threshold, then the default attack time of 60 ms at it.
-        int[] amplitudes = [499, 499, 500, 500, 500];
-        for (var index = 0; index < amplitudes.Length; index++)
-            await device.SendAsync((uint)index, Pcm(amplitudes[index]));
-
-        var packets = await ReadAsync(microphone, amplitudes.Length);
-
-        // The gate is closed, and what it hands on is the delay of its look-back, both silence.
-        Assert.All(packets, packet => Assert.Equal(new byte[packet.Received.Length], packet.ModelInput));
-        Assert.Equal(
-            new[] { "Mic gate started accepting audio for 0x0a0001 (rms 500, threshold 500)" },
-            log.Messages<Microphone>()
-        );
-    }
-
-    [Fact]
-    public void The_gate_hands_on_as_many_bytes_as_it_takes_and_silence_while_closed()
-    {
-        var gate = Gate();
-
-        // Odd sizes first, then enough packets that the input runs past the gate's 140 ms delay
-        // (2,240 samples): from there on, what it hands on is its own input, held back as silence.
-        int[] sampleCounts = [PacketSamples, 160, 7, 734, 1, .. Enumerable.Repeat(PacketSamples, 8)];
-
-        foreach (var samples in sampleCounts)
-            Assert.Equal(new byte[samples * 2], gate.Process(Pcm(999, samples)));
-
-        Assert.False(gate.IsOpen);
-    }
-
-    [Fact]
-    public void A_loud_run_shorter_than_the_attack_time_does_not_open_the_gate()
-    {
-        var gate = Gate();
-
-        // Two loud runs of 40 ms, then quiet past the gate's 140 ms delay, so what it hands on
-        // covers the loud runs; the quiet stays shorter than the hold, so a wrongly opened gate
-        // would still be open.
-        byte[][] packets =
+        // Silence, quiet, loud and quiet again, in packets of odd sizes as well as 20 ms ones.
+        (int Amplitude, int Samples)[] sent =
         [
-            Pcm(100),
-            Pcm(5000),
-            Pcm(5000),
-            Pcm(100),
-            Pcm(5000),
-            Pcm(5000),
-            .. Enumerable.Range(0, 8).Select(_ => Pcm(100)),
+            (0, PacketSamples),
+            (100, 160),
+            (499, 7),
+            (5000, 734),
+            (5000, 1),
+            (20000, PacketSamples),
+            (100, PacketSamples),
         ];
+        for (var index = 0; index < sent.Length; index++)
+            await device.SendAsync((uint)index, Pcm(sent[index].Amplitude, sent[index].Samples));
 
-        foreach (var packet in packets)
-            Assert.Equal(new byte[packet.Length], gate.Process(packet));
+        var packets = await ReadAsync(microphone, sent.Length);
 
-        Assert.False(gate.IsOpen);
+        var pcm = sent.Select(packet => Pcm(packet.Amplitude, packet.Samples)).ToList();
+        Assert.Equal(pcm, packets.Select(packet => packet.Received));
+        Assert.Equal(pcm, packets.Select(packet => packet.ModelInput));
+        Assert.Empty(log.Messages<Microphone>());
     }
-
-    [Fact]
-    public void An_opening_passes_the_onset_and_its_run_up_in_place_rides_out_a_pause_and_closes_after_the_hold_time()
-    {
-        var gate = Gate();
-
-        // 20 ms packets: quiet, speech, a pause shorter than the hold, speech, then quiet. Each
-        // packet's amplitude is its own, so audio shifted or repeated in the stream shows.
-        var input = new List<byte[]>();
-        for (var packet = 0; packet < 45; packet++)
-        {
-            var speech = packet is >= 10 and < 15 or >= 20 and < 25;
-            input.Add(Pcm((speech ? 2000 : 100) + packet));
-        }
-
-        var output = input.Select(packet => gate.Process(packet)).ToList();
-
-        // The gate opens on the third packet of speech, after the attack time of 60 ms, and hands
-        // on the 140 ms of its attack and pre-roll behind the microphone: from the packet that
-        // opens it, the five before the speech pass too. It closes on the tenth quiet packet
-        // after the speech, 200 ms, which still passes.
-        const int delay = 7;
-        var expected = Enumerable
-            .Range(0, input.Count)
-            .Select(step =>
-            {
-                var packet = step - delay;
-                return packet is >= 5 and <= 34 ? input[packet] : new byte[input[step].Length];
-            });
-        Assert.Equal(expected, output);
-        Assert.False(gate.IsOpen);
-    }
-
-    [Fact]
-    public void Packets_of_mixed_sizes_pass_in_place_with_no_splice()
-    {
-        var gate = Gate();
-
-        // Packets of 15, 25, 35, 21 and 29 ms in turn, as the intercom's sends vary: quiet, speech
-        // in packets 12 to 21, then quiet. No sample's value recurs within 900 samples, so audio
-        // repeated or shifted in the stream shows.
-        int[] sizes = [240, 400, 560, 336, 464];
-        var starts = new List<int> { 0 };
-        for (var packet = 0; packet < 40; packet++)
-            starts.Add(starts[^1] + sizes[packet % sizes.Length]);
-
-        var stream = new short[starts[^1]];
-        for (var packet = 0; packet < 40; packet++)
-        {
-            for (var sample = starts[packet]; sample < starts[packet + 1]; sample++)
-            {
-                var magnitude = (packet is >= 12 and < 22 ? 2000 : 0) + sample % 900;
-                stream[sample] = (short)(sample % 2 == 0 ? magnitude : -magnitude);
-            }
-        }
-
-        var input = Enumerable
-            .Range(0, 40)
-            .Select(packet => Samples(stream.AsSpan(starts[packet]..starts[packet + 1])))
-            .ToList();
-        var output = input.Select(packet => gate.Process(packet)).ToList();
-
-        // The gate opens on packet 14, the third of speech, whose run reaches the attack time of
-        // 60 ms (1,360 samples), and closes on packet 29, the eighth quiet one, whose run reaches
-        // the hold of 200 ms (3,360 samples). What it hands on runs its 140 ms of attack and
-        // pre-roll behind the microphone, and from the packet that opens it the 140 ms before
-        // that packet pass too.
-        const int delay = 2240;
-        var expected = new short[stream.Length];
-        for (var sample = starts[14] - delay; sample < starts[30]; sample++)
-            expected[sample + delay] = stream[sample];
-
-        Assert.Equal(input.Select(packet => packet.Length), output.Select(packet => packet.Length));
-        Assert.Equal(Samples(expected), output.SelectMany(packet => packet).ToArray());
-        Assert.False(gate.IsOpen);
-    }
-
-    // A threshold of 1000, an attack time of 60 ms, a hold of 200 ms and a pre-roll of 80 ms.
-    private static MicrophoneGate Gate() => new(SampleRate, 1000, 60, 200, 80);
 
     // A packet of 16-bit samples at an amplitude, their sign alternating, whose RMS is the
     // amplitude.
@@ -275,15 +151,6 @@ public sealed class ConversationMicrophoneTests
                 bytes.AsSpan(sample * 2),
                 (short)(sample % 2 == 0 ? amplitude : -amplitude)
             );
-        return bytes;
-    }
-
-    // 16-bit samples as little-endian PCM.
-    private static byte[] Samples(ReadOnlySpan<short> samples)
-    {
-        var bytes = new byte[samples.Length * 2];
-        for (var sample = 0; sample < samples.Length; sample++)
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(sample * 2), samples[sample]);
         return bytes;
     }
 

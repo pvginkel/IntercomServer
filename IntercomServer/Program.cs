@@ -79,11 +79,6 @@ internal partial class Program
                 ? port
                 : throw new InvalidOperationException($"{setting} must be a port from 0 to 65535, not '{value}'.");
 
-        static double Number(string setting, string value) =>
-            double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
-                ? number
-                : throw new InvalidOperationException($"{setting} must be a number, such as 0.5, not '{value}'.");
-
         static double Lufs(string setting, string value) =>
             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var loudness)
                 ? loudness
@@ -284,18 +279,6 @@ internal partial class Program
                             : new ChatGptConfiguration().McpConfigFile,
                         DataDirectory = dataConfiguration.Directory,
                         DebugAudioDirectory = env("CHATGPT_DEBUG_AUDIO_DIR"),
-                        MicGateThreshold = env("CHATGPT_MIC_GATE_THRESHOLD") is { Length: > 0 } micGate
-                            ? Number("CHATGPT_MIC_GATE_THRESHOLD", micGate)
-                            : new ChatGptConfiguration().MicGateThreshold,
-                        MicGateAttackMs = env("CHATGPT_MIC_GATE_ATTACK_MS") is { Length: > 0 } micAttack
-                            ? WholeMilliseconds("CHATGPT_MIC_GATE_ATTACK_MS", micAttack)
-                            : new ChatGptConfiguration().MicGateAttackMs,
-                        MicGateHoldMs = env("CHATGPT_MIC_GATE_HOLD_MS") is { Length: > 0 } micHold
-                            ? WholeMilliseconds("CHATGPT_MIC_GATE_HOLD_MS", micHold)
-                            : new ChatGptConfiguration().MicGateHoldMs,
-                        MicGatePrerollMs = env("CHATGPT_MIC_GATE_PREROLL_MS") is { Length: > 0 } micPreroll
-                            ? WholeMilliseconds("CHATGPT_MIC_GATE_PREROLL_MS", micPreroll)
-                            : new ChatGptConfiguration().MicGatePrerollMs,
                     })
                 );
                 services.AddSingleton(

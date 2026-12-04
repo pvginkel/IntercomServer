@@ -14,8 +14,8 @@ namespace IntercomServer.ChatGpt.Audio;
 /// what the device sends while the session starts waits for the session. Each datagram is the
 /// device's 4-byte big-endian packet index and its mono 16-bit PCM. A packet whose index is
 /// behind one already handed on came out of order and stays out of the model's input; the
-/// indices a packet skips are counted as lost. What the model is handed of each packet comes
-/// from the <see cref="MicrophoneGate"/>, at the microphone's own rate.
+/// indices a packet skips are counted as lost. The model is handed each other packet's PCM as it
+/// arrived.
 /// </summary>
 internal sealed class Microphone
 {
@@ -24,8 +24,6 @@ internal sealed class Microphone
     private readonly UdpAudioServer _server;
     private readonly IPEndPoint _device;
     private readonly string _deviceId;
-    private readonly int _holdMs;
-    private readonly MicrophoneGate _gate;
     private readonly Channel<byte[]> _datagrams = Channel.CreateUnbounded<byte[]>(
         new UnboundedChannelOptions { SingleReader = true }
     );
@@ -38,26 +36,11 @@ internal sealed class Microphone
     private readonly List<double> _levels = [];
 
     /// <param name="device">The device's source endpoint, by which its datagrams are told apart.</param>
-    /// <param name="sampleRate">The rate of the device's microphone.</param>
-    public Microphone(
-        UdpAudioServer server,
-        IPEndPoint device,
-        string deviceId,
-        int sampleRate,
-        ChatGptConfiguration configuration
-    )
+    public Microphone(UdpAudioServer server, IPEndPoint device, string deviceId)
     {
         _server = server;
         _device = device;
         _deviceId = deviceId;
-        _holdMs = configuration.MicGateHoldMs;
-        _gate = new MicrophoneGate(
-            sampleRate,
-            configuration.MicGateThreshold,
-            configuration.MicGateAttackMs,
-            configuration.MicGateHoldMs,
-            configuration.MicGatePrerollMs
-        );
 
         _server.Data += OnData;
     }
@@ -129,8 +112,7 @@ internal sealed class Microphone
         var index = BinaryPrimitives.ReadUInt32BigEndian(datagram);
         var pcm = datagram.AsSpan(4);
         var received = pcm.ToArray();
-        var rms = MicrophoneGate.Rms(pcm);
-        _levels.Add(rms);
+        _levels.Add(Rms(pcm));
 
         // The device's counter runs on within a recording, and a conversation is one recording,
         // so an index behind the next one expected is a packet that came late.
@@ -147,23 +129,21 @@ internal sealed class Microphone
         }
         _nextIndex = index + 1;
 
-        var wasOpen = _gate.IsOpen;
-        var modelInput = _gate.Process(pcm);
-        if (_gate.IsOpen && !wasOpen)
-            Logger.Information(
-                "Mic gate started accepting audio for {Device} (rms {Rms:F0}, threshold {Threshold:F0})",
-                _deviceId,
-                rms,
-                _gate.Threshold
-            );
-        else if (wasOpen && !_gate.IsOpen)
-            Logger.Information(
-                "Mic gate stopped accepting audio for {Device} after {Hold} ms below the threshold",
-                _deviceId,
-                _holdMs
-            );
+        return new MicrophonePacket(received, pcm.ToArray());
+    }
 
-        return new MicrophonePacket(received, modelInput);
+    // The RMS amplitude of mono 16-bit little-endian PCM, from 0 to 32768.
+    private static double Rms(ReadOnlySpan<byte> pcm)
+    {
+        var samples = pcm.Length / 2;
+        long sumSquares = 0;
+        for (var i = 0; i < samples; i++)
+        {
+            long sample = BinaryPrimitives.ReadInt16LittleEndian(pcm[(i * 2)..]);
+            sumSquares += sample * sample;
+        }
+
+        return Math.Sqrt((double)sumSquares / samples);
     }
 
     // The nearest-rank percentile of ascending values.
@@ -173,6 +153,6 @@ internal sealed class Microphone
 
 /// <summary>
 /// One packet of a device's microphone: its PCM as the device sent it, and what the model is
-/// handed of it, as many bytes at the same rate, or null for a packet that came out of order.
+/// handed of it: the same PCM, or null for a packet that came out of order.
 /// </summary>
 internal readonly record struct MicrophonePacket(byte[] Received, byte[]? ModelInput);

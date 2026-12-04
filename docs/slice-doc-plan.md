@@ -19,9 +19,9 @@ whole diff, in one pass.
      gives way, and
      their environment variables. A slice that changes any of them updates it.
    - [`CHATGPT_MCP.md`](CHATGPT_MCP.md), the ChatGPT bridge: how a conversation starts, runs and
-     ends, the microphone it hands the model and the mic gate, the voice and the backend and their
-     prompts' placeholders, the tools, its environment variables, the MCP server configuration and
-     the memory store. A slice that changes any of them updates it.
+     ends, the microphone it hands the model, the voice and the backend and their prompts'
+     placeholders, the tools, its environment variables, the MCP server configuration and the
+     memory store. A slice that changes any of them updates it.
    - [`web-host.md`](web-host.md), the server's HTTP side: the web host's port and probes, the
      Keycloak sign-in and its roles, the ambient tracks on disk and their API, the app's update
      channel, and their environment variables. A slice that changes any of them updates it.

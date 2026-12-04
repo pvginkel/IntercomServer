@@ -20,8 +20,8 @@ give that assistant extra abilities by plugging in **MCP servers**.
 
 The feature is **off** until an OpenAI API key is present. Configuration is read
 from environment variables (same style as the existing `MQTT_*` settings). A missing close-out
-prompt, a close-out or start timeout of zero or below, or a negative attack, hold or pre-roll of the
-mic gate stops the server at its start, naming the setting.
+prompt, or a close-out or start timeout of zero or below, stops the server at its start, naming the
+setting.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -36,13 +36,9 @@ mic gate stops the server at its start, naming the setting.
 | `CHATGPT_START_TIMEOUT_SECONDS` | no | `10` | Time limit on OpenAI's start of a conversation's session (see *How a conversation runs*). A start takes a second or so; one OpenAI does not answer within the limit fails, logged as an error, and the device is reset. Must be greater than zero. |
 | `CHATGPT_LIVE_URL` | no | `wss://api.openai.com/v1/live/sessions` | The Live API's address, a `ws://` or `wss://` one. Production leaves it unset; the test suite points it at a stand-in for OpenAI. |
 | `CHATGPT_LOCALE` | no | host culture | Culture used to format substituted values such as `{NOW}` (e.g. `nl-NL`). |
-| `CHATGPT_MIC_GATE_THRESHOLD` | no | `500` | The mic gate's threshold (see *The mic gate*): the microphone's RMS level, on the scale of 16-bit samples, that counts as loud. `500` is about −36 dBFS. `0` or below turns the gate off. |
-| `CHATGPT_MIC_GATE_ATTACK_MS` | no | `60` | How long, in milliseconds, the microphone must stay at or above the threshold before the gate opens. Must not be negative. |
-| `CHATGPT_MIC_GATE_HOLD_MS` | no | `500` | How long, in milliseconds, the microphone must stay below the threshold before the gate closes. Must not be negative. |
-| `CHATGPT_MIC_GATE_PREROLL_MS` | no | `80` | How much audio, in milliseconds, from before the detected onset an opening passes. Must not be negative. |
 | `MCP_CONFIG_FILE` | no | `mcpservers.json` | Path to the MCP server list (see below). |
 | `DATA_DIR` | no | `data` | Root folder for the server's persistent data, the ambient tracks, the app's releases and the settings among it ([`web-host.md`](web-host.md)). The model's memories live in a `memories/` sub-folder (see *Memory* below). |
-| `CHATGPT_DEBUG_AUDIO_DIR` | no | — | Debugging only: when set, each conversation whose session starts writes four WAV files into this directory, named by the time it started, the device and the capture: the microphone as the device sent it, at its rate (`_mic_`); what the model was handed, silence included, at the session's rate (`_model_input_`); the audio received from OpenAI, at the session's rate (`_received_`); and what the device was sent, at its rate (`_sent_`). |
+| `CHATGPT_DEBUG_AUDIO_DIR` | no | — | Debugging only: when set, each conversation whose session starts writes four WAV files into this directory, named by the time it started, the device and the capture: the microphone as the device sent it, at its rate (`_mic_`); what the model was handed, at the session's rate (`_model_input_`); the audio received from OpenAI, at the session's rate (`_received_`); and what the device was sent, at its rate (`_sent_`). |
 
 The server's UDP audio endpoint is a general (non‑ChatGPT) setting:
 
@@ -84,8 +80,9 @@ told to record, so what the user says while the session starts is not lost: once
 up, the server sends what it kept, then each packet as it comes, one at a time in the order the
 packets arrived. Each datagram is the device's 4-byte big-endian packet index, then its PCM. A
 packet whose index is behind one already taken came out of order and is left out of the model's
-input, and the indices a packet skips are counted as lost. A datagram from anywhere but the
-device's endpoint, or without whole 16-bit samples, is not taken.
+input, and the indices a packet skips are counted as lost. Every other packet reaches the model as
+it arrived, loud or quiet, with no delay. A datagram from anywhere but the device's endpoint, or
+without whole 16-bit samples, is not taken.
 
 Once the microphone stops going to the model, the server logs one line on it: its packets, how
 many were lost and how many out of order, and their RMS level at the 10th percentile, the median,
@@ -98,22 +95,6 @@ the connection, or queued behind the send that is; once it ends, a second warnin
 took. The UDP audio server, which receives every device's microphone, logs an error when its
 receive loop stops on anything but the server's shutdown. Nothing is received after that, so no
 conversation hears its device until the server restarts.
-
-### The mic gate
-
-The device's microphone hears its own speaker, so a noise gate keeps the model's echo of its own
-voice out of its input. The model is handed the microphone while it is loud and silence while it is
-not, so its input runs on without a break. The gate opens once the microphone's RMS level has
-stayed at or above `CHATGPT_MIC_GATE_THRESHOLD` for `CHATGPT_MIC_GATE_ATTACK_MS`, so a brief echo
-transient does not open it, and closes once the level has stayed below it for
-`CHATGPT_MIC_GATE_HOLD_MS`. While the gate is on, the model's input runs the attack plus
-`CHATGPT_MIC_GATE_PREROLL_MS` behind the microphone, 140 ms by default, and an opening passes that
-delayed audio too: the onset of speech and the run-up before it reach the model in their place in
-the stream. The log says when the gate starts and stops accepting audio. A threshold of `0` or
-below turns the gate off: the model is handed the microphone as it comes, with no delay.
-
-`scripts/mic_gate_sim.py` runs the gate over a `_mic_` capture (`CHATGPT_DEBUG_AUDIO_DIR`), to try
-other settings without the server.
 
 ### What the model heard and said
 

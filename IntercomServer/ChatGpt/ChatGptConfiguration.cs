@@ -92,38 +92,9 @@ internal class ChatGptConfiguration
     /// Debugging aid: when set, the conversation's audio is also written to WAV files in this
     /// directory — the stream received from OpenAI at the session's rate, the stream sent to the
     /// device at its output rate, the raw device microphone at its input rate, and the stream the
-    /// model is handed at the session's rate, silence included. Leave empty to disable.
+    /// model is handed at the session's rate. Leave empty to disable.
     /// </summary>
     public string? DebugAudioDirectory { get; init; }
-
-    /// <summary>
-    /// The microphone's noise gate (<see cref="Audio.MicrophoneGate"/>). When greater than zero,
-    /// the model is handed the device's microphone while it is loud enough for the human talking,
-    /// its RMS amplitude (PCM16, 0–32767) at or above this threshold, and silence otherwise, so
-    /// the model does not pick up the device's echo of its own voice. Zero or below turns the gate
-    /// off, and the model is handed the microphone as it comes.
-    /// </summary>
-    public double MicGateThreshold { get; init; } = 500;
-
-    /// <summary>
-    /// How long, in milliseconds, the microphone must stay at or above
-    /// <see cref="MicGateThreshold"/> before the gate opens. Rejects brief echo transients that
-    /// would trip a single-packet gate. Must not be negative.
-    /// </summary>
-    public int MicGateAttackMs { get; init; } = 60;
-
-    /// <summary>
-    /// How long, in milliseconds, the microphone must stay below <see cref="MicGateThreshold"/>
-    /// before the gate closes. Must not be negative.
-    /// </summary>
-    public int MicGateHoldMs { get; init; } = 500;
-
-    /// <summary>
-    /// How much audio, in milliseconds, before the detected onset the gate passes when it opens,
-    /// so the quieter run-up to speech is not clipped. While the gate is on, the model's input runs
-    /// <see cref="MicGateAttackMs"/> plus this behind the microphone. Must not be negative.
-    /// </summary>
-    public int MicGatePrerollMs { get; init; } = 80;
 
     public bool IsEnabled => !string.IsNullOrEmpty(ApiKey);
 
@@ -151,14 +122,5 @@ internal class ChatGptConfiguration
 
         if (StartTimeoutSeconds <= 0)
             throw new InvalidOperationException("CHATGPT_START_TIMEOUT_SECONDS must be greater than zero.");
-
-        if (MicGateAttackMs < 0)
-            throw new InvalidOperationException("CHATGPT_MIC_GATE_ATTACK_MS must not be negative.");
-
-        if (MicGateHoldMs < 0)
-            throw new InvalidOperationException("CHATGPT_MIC_GATE_HOLD_MS must not be negative.");
-
-        if (MicGatePrerollMs < 0)
-            throw new InvalidOperationException("CHATGPT_MIC_GATE_PREROLL_MS must not be negative.");
     }
 }

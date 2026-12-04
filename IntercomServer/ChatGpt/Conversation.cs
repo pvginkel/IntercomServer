@@ -15,12 +15,12 @@ namespace IntercomServer.ChatGpt;
 ///
 /// The device's microphone arrives over UDP on the shared <see cref="UdpAudioServer"/>, in the
 /// device's input format. The conversation's <see cref="Microphone"/> keeps it from the
-/// conversation's construction, in the device's order and through the noise gate at the
-/// microphone's own rate; one pump sends it to the session once the session is up. The session
-/// runs at the microphone's rate where Live takes it (<see cref="LiveSession.RateFor"/>), so an
-/// intercom's microphone goes in unresampled. The model's audio, at the session's rate, is
-/// resampled to the device's output format where that differs, and paced back to the device over
-/// UDP via <see cref="AudioSender"/>.
+/// conversation's construction and hands it on in the device's order, each packet as it arrived;
+/// one pump sends it to the session once the session is up. The session runs at the microphone's
+/// rate where Live takes it (<see cref="LiveSession.RateFor"/>), so an intercom's microphone goes
+/// in unresampled. The model's audio, at the session's rate, is resampled to the device's output
+/// format where that differs, and paced back to the device over UDP via
+/// <see cref="AudioSender"/>.
 ///
 /// The session delegates to a backend model, which runs the tools: OpenAI's hosted web search,
 /// and as function tools that the bridge executes, <c>end_conversation</c>, the memory tools and
@@ -140,13 +140,7 @@ internal sealed class Conversation
         _mcpLease = mcp.Lease();
 
         // From here on the device's microphone is kept until the session takes it.
-        _microphone = new Microphone(
-            audioServer,
-            _deviceEndpoint,
-            device.DeviceId,
-            inputFormat.SampleRate,
-            configuration
-        );
+        _microphone = new Microphone(audioServer, _deviceEndpoint, device.DeviceId);
     }
 
     /// <summary>
@@ -374,9 +368,8 @@ internal sealed class Conversation
                 Path.Combine(directory, $"{stamp}_{deviceId}_mic_{_inputFormat.SampleRate}.wav"),
                 new WaveFormat(_inputFormat.SampleRate, 16, 1)
             );
-            // Exactly what we hand to the model as input audio (post-gate, at the session's rate,
-            // silence included), so we can hear what OpenAI actually received and tell good gating
-            // from a corrupt stream.
+            // Exactly what we hand to the model as input audio, at the session's rate, so we can
+            // hear what OpenAI actually received and tell a corrupt stream from the microphone's.
             _modelInputWriter = new WaveFileWriter(
                 Path.Combine(directory, $"{stamp}_{deviceId}_model_input_{_sessionRate}.wav"),
                 new WaveFormat(_sessionRate, 16, 1)
@@ -636,9 +629,9 @@ internal sealed class Conversation
         {
             await foreach (var packet in _microphone.ReadAllAsync(token))
             {
-                // Debug capture: the raw microphone audio as the device sent it, before the gate
-                // and any resampling. Paired with the received/sent writers, this gives a basis
-                // for tuning the gate threshold against the model's own (echoed) voice.
+                // Debug capture: the raw microphone audio as the device sent it, before any
+                // resampling. Paired with the received/sent writers, it shows what the microphone
+                // picked up of the model's own (echoed) voice.
                 lock (_writerLock)
                     _micWriter?.Write(packet.Received, 0, packet.Received.Length);
 
@@ -649,7 +642,7 @@ internal sealed class Conversation
                 if (pcm.Length == 0)
                     continue;
 
-                // Debug capture: the exact audio handed to the model, silence included.
+                // Debug capture: the exact audio handed to the model.
                 lock (_writerLock)
                     _modelInputWriter?.Write(pcm, 0, pcm.Length);
 

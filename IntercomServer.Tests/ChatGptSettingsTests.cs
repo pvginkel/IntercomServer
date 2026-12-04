@@ -7,8 +7,6 @@ namespace IntercomServer.Tests;
 /// <summary>
 /// The ChatGPT bridge's number settings are read once, at the start, as numbers of the invariant
 /// culture: a value that is not one stops the start, naming the setting, rather than running on the
-/// default. The mic gate's times must not be negative, which a server with ChatGPT on checks at its
-/// start, and the gate opens at an RMS of 500 held for 60 ms and closes after 500 ms below it by
 /// default. The voice runs on gpt-live-1.1 and delegates to gpt-6-luna unless the settings name
 /// other models.
 /// The backend's prompt is read from its own file, and both prompts have their placeholders filled
@@ -89,82 +87,16 @@ public sealed class ChatGptSettingsTests
             new Dictionary<string, string?>
             {
                 ["CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS"] = "120",
-                ["CHATGPT_MIC_GATE_THRESHOLD"] = "0.02",
-                ["CHATGPT_MIC_GATE_ATTACK_MS"] = "70",
-                ["CHATGPT_MIC_GATE_HOLD_MS"] = "700",
-                ["CHATGPT_MIC_GATE_PREROLL_MS"] = "90",
             }
         );
 
         var configuration = harness.Services.GetRequiredService<ChatGptConfiguration>();
 
-        Assert.Equal(
-            (120, 0.02, 70, 700, 90),
-            (
-                configuration.CloseOutTimeoutSeconds,
-                configuration.MicGateThreshold,
-                configuration.MicGateAttackMs,
-                configuration.MicGateHoldMs,
-                configuration.MicGatePrerollMs
-            )
-        );
-    }
-
-    [Fact]
-    public async Task The_gate_settings_have_their_defaults_when_unset()
-    {
-        await using var harness = await ServerHarness.StartAsync();
-
-        var configuration = harness.Services.GetRequiredService<ChatGptConfiguration>();
-
-        Assert.Equal(
-            (500.0, 60, 500, 80),
-            (
-                configuration.MicGateThreshold,
-                configuration.MicGateAttackMs,
-                configuration.MicGateHoldMs,
-                configuration.MicGatePrerollMs
-            )
-        );
-    }
-
-    [Theory]
-    [InlineData("CHATGPT_MIC_GATE_ATTACK_MS")]
-    [InlineData("CHATGPT_MIC_GATE_HOLD_MS")]
-    [InlineData("CHATGPT_MIC_GATE_PREROLL_MS")]
-    public async Task A_negative_gate_time_stops_the_start_of_a_server_with_chatgpt_on(string setting)
-    {
-        var closeOutPrompt = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllTextAsync(closeOutPrompt, "Close out.", TestContext.Current.CancellationToken);
-
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                ServerHarness.StartAsync(
-                    new Dictionary<string, string?>
-                    {
-                        // ChatGPT on, with a key OpenAI never sees: the start stops first.
-                        ["OPENAI_API_KEY"] = "sk-never-sent",
-                        ["CHATGPT_CLOSE_OUT_PROMPT_FILE"] = closeOutPrompt,
-                        [setting] = "-1",
-                    }
-                )
-            );
-
-            Assert.Equal($"{setting} must not be negative.", refused.Message);
-        }
-        finally
-        {
-            File.Delete(closeOutPrompt);
-        }
+        Assert.Equal(120, configuration.CloseOutTimeoutSeconds);
     }
 
     [Theory]
     [InlineData("CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS", "30s")]
-    [InlineData("CHATGPT_MIC_GATE_THRESHOLD", "0,02")]
-    [InlineData("CHATGPT_MIC_GATE_ATTACK_MS", "60.5")]
-    [InlineData("CHATGPT_MIC_GATE_HOLD_MS", "four seconds")]
-    [InlineData("CHATGPT_MIC_GATE_PREROLL_MS", "80ms")]
     public async Task A_number_setting_that_does_not_parse_stops_the_start_naming_it(string setting, string value)
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
