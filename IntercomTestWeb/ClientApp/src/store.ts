@@ -21,13 +21,22 @@ export interface SimDevice {
 interface StoreState {
   connected: boolean;
   autoAccept: boolean;
+  // The occasional sound's loudness in LUFS, as the server publishes it; null until it has.
+  occasionalLoudness: number | null;
   real: Record<string, RealDevice>;
   sim: Record<string, SimDevice>;
   // Latest calibration status per device id.
   calibration: Record<string, CalibrationStatus>;
 }
 
-let state: StoreState = { connected: false, autoAccept: false, real: {}, sim: {}, calibration: {} };
+let state: StoreState = {
+  connected: false,
+  autoAccept: false,
+  occasionalLoudness: null,
+  real: {},
+  sim: {},
+  calibration: {},
+};
 const listeners = new Set<() => void>();
 
 function set(next: StoreState) {
@@ -64,6 +73,10 @@ export function applyMessage(message: WsMessage) {
   switch (message.type) {
     case 'server-settings':
       set({ ...state, autoAccept: message.auto_accept });
+      break;
+
+    case 'server-state':
+      set({ ...state, occasionalLoudness: message.occasional_loudness ?? null });
       break;
 
     case 'device-config':

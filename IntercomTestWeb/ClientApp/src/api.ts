@@ -60,5 +60,7 @@ export const api = {
 
   doorbell: () => send('POST', '/server/doorbell'),
   playOccasionalSound: () => send('POST', '/server/occasional-sound'),
+  setOccasionalLoudness: (loudness: number) =>
+    send('POST', '/server/occasional-loudness', { loudness }),
   setAutoAccept: (enabled: boolean) => send('POST', '/server/auto-accept', { enabled }),
 };

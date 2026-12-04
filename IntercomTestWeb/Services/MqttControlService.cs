@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using IntercomServer.Utils;
 using IntercomTestWeb.Models;
@@ -29,12 +31,19 @@ public sealed partial class MqttControlService(
     [GeneratedRegex("^intercom/client/([^/]+)/(configuration|state)$")]
     private static partial Regex TopicRegex();
 
+    // Where IntercomServer publishes its settings, retained, as a JSON object.
+    private const string ServerStateTopic = "intercom/server/state";
+
     private readonly MqttClientFactory _factory = new();
     private readonly IMqttClient _client = new MqttClientFactory().CreateMqttClient();
     private readonly CancellationTokenSource _shutdownCts = new();
 
     private MqttClientOptions? _options;
     private int _reconnecting;
+    private volatile ServerStateMessage _serverState = new(null);
+
+    // The server's settings as it last published them, which a new browser connection is replayed.
+    public ServerStateMessage ServerState => _serverState;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -109,10 +118,17 @@ public sealed partial class MqttControlService(
             "intercom/client/+/state",
             cancellationToken: cancellationToken
         );
+        await _client.SubscribeAsync(ServerStateTopic, cancellationToken: cancellationToken);
     }
 
     private Task OnApplicationMessage(MqttApplicationMessageReceivedEventArgs arg)
     {
+        if (arg.ApplicationMessage.Topic == ServerStateTopic)
+        {
+            HandleServerState(arg.ApplicationMessage.ConvertPayloadToString());
+            return Task.CompletedTask;
+        }
+
         var match = TopicRegex().Match(arg.ApplicationMessage.Topic);
         if (!match.Success)
         {
@@ -175,6 +191,25 @@ public sealed partial class MqttControlService(
         return Task.CompletedTask;
     }
 
+    // The server's settings: {"occasional_loudness": <LUFS>}. An empty one, the retained state
+    // removed, leaves them unknown.
+    private void HandleServerState(string? payload)
+    {
+        try
+        {
+            var loudness = string.IsNullOrEmpty(payload)
+                ? null
+                : JsonNode.Parse(payload)?["occasional_loudness"]?.GetValue<double>();
+
+            _serverState = new ServerStateMessage(loudness);
+            hub.Broadcast(_serverState);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Failed to handle the server's state {Payload}", payload);
+        }
+    }
+
     // ---- Commands (REST pass-throughs). Each publishes to the MQTT contract. ----
 
     public Task SetVolumeAsync(string id, double volume) =>
@@ -231,6 +266,15 @@ public sealed partial class MqttControlService(
 
     public Task PlayOccasionalSoundAsync(string id) =>
         _client.PublishStringAsync($"intercom/server/devices/{id}/set/play_occasional_sound", "true");
+
+    // The loudness, in LUFS, the server levels every occasional sound to from its next one. The
+    // server takes -40 to -10, keeps it across its restarts and publishes it on its state, which
+    // is where the browser's value comes from.
+    public Task SetOccasionalLoudnessAsync(double loudness) =>
+        _client.PublishStringAsync(
+            "intercom/server/set/occasional_loudness",
+            loudness.ToString(CultureInfo.InvariantCulture)
+        );
 
     public async Task SetAutoAcceptAsync(bool enabled)
     {

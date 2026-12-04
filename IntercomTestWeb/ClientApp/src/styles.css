@@ -222,6 +222,21 @@ select {
   gap: 5px;
 }
 
+.slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.slider input[type='range'] {
+  width: 140px;
+}
+
+.slider .value {
+  min-width: 56px;
+  color: var(--muted);
+}
+
 .led {
   display: inline-block;
   width: 15px;

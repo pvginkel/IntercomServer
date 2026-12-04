@@ -140,6 +140,12 @@ public static class ApiEndpoints
         );
 
         api.MapPost(
+            "/server/occasional-loudness",
+            (OccasionalLoudnessRequest req, MqttControlService mqtt) =>
+                Run(() => mqtt.SetOccasionalLoudnessAsync(req.Loudness))
+        );
+
+        api.MapPost(
             "/server/auto-accept",
             (AutoAcceptRequest req, MqttControlService mqtt) =>
                 Run(() => mqtt.SetAutoAcceptAsync(req.Enabled))

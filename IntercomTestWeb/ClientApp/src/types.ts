@@ -118,4 +118,6 @@ export type WsMessage =
   | { type: 'device-removed'; kind: DeviceKind; id: string }
   | { type: 'calibration'; id: string; status: CalibrationStatus }
   | { type: 'server-settings'; auto_accept: boolean }
+  // The server's own settings, as it publishes them; the loudness is absent until it has.
+  | { type: 'server-state'; occasional_loudness?: number }
   | { type: 'aec-status'; state: string; has_sample: boolean };

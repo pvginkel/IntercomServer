@@ -42,6 +42,13 @@ public sealed record ServerSettingsMessage(bool AutoAccept)
     public string Type => "server-settings";
 }
 
+// The settings IntercomServer publishes, retained, on intercom/server/state: the occasional
+// sound's loudness in LUFS. Absent until the server has published it.
+public sealed record ServerStateMessage(double? OccasionalLoudness)
+{
+    public string Type => "server-state";
+}
+
 // Reserved for Phase C (the AEC tool). Defined now so the contract is stable; nothing produces it
 // in Phase A.
 public sealed record AecStatusMessage(string State, bool HasSample)

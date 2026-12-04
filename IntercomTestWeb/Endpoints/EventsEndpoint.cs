@@ -6,9 +6,10 @@ using Serilog;
 namespace IntercomTestWeb.Endpoints;
 
 // The /ws/events JSON push channel (§6.2). On connect the current state is replayed to the new
-// socket (server settings, every known real and simulated device, the latest Calibrate status per
-// device), so the browser builds its store purely from this stream — no snapshot/stream race.
-// Thereafter the EventHub pushes incremental updates as MQTT/sim-device changes arrive.
+// socket (server settings, the server's own state, every known real and simulated device, the
+// latest Calibrate status per device), so the browser builds its store purely from this stream —
+// no snapshot/stream race. Thereafter the EventHub pushes incremental updates as MQTT/sim-device
+// changes arrive.
 public static class EventsEndpoint
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(EventsEndpoint));
@@ -23,6 +24,7 @@ public static class EventsEndpoint
                 DeviceRegistry registry,
                 SimDeviceManager sim,
                 SettingsStore settings,
+                MqttControlService mqtt,
                 CalibrationService calibration,
                 IHostApplicationLifetime lifetime
             ) =>
@@ -38,7 +40,7 @@ public static class EventsEndpoint
 
                 try
                 {
-                    ReplayState(connection, registry, sim, settings, calibration);
+                    ReplayState(connection, registry, sim, settings, mqtt, calibration);
 
                     // Ended by the app's stop too. Kestrel's stop waits for an open socket up to the
                     // host's shutdown timeout, and the hosted services stop only after it: a page
@@ -66,10 +68,12 @@ public static class EventsEndpoint
         DeviceRegistry registry,
         SimDeviceManager sim,
         SettingsStore settings,
+        MqttControlService mqtt,
         CalibrationService calibration
     )
     {
         connection.Send(new ServerSettingsMessage(settings.AutoAccept));
+        connection.Send(mqtt.ServerState);
 
         foreach (var device in registry.Snapshot())
         {
