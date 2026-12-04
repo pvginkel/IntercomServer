@@ -38,25 +38,40 @@ internal sealed class ServerLog : IDisposable
                 && source is ScalarValue { Value: string name }
                 && name == typeof(T).FullName
             )
-            .Select(logEvent =>
-            {
-                using var writer = new StringWriter();
-                Formatter.Format(logEvent, writer);
-                return writer.ToString();
-            })
+            .Select(Format)
             .ToList();
 
+    /// <summary>The messages the servers have logged so far at warning level or above, from any of their classes.</summary>
+    public List<string> Warnings() =>
+        _events.Where(logEvent => logEvent.Level >= LogEventLevel.Warning).Select(Format).ToList();
+
     /// <summary>Waits until the server's <typeparamref name="T"/> has logged <paramref name="message"/>.</summary>
-    public async Task LoggedAsync<T>(string message)
+    public Task LoggedAsync<T>(string message) => LoggedAsync<T>(logged => logged == message, $"'{message}'");
+
+    /// <summary>
+    /// Waits until the server's <typeparamref name="T"/> has logged a message
+    /// <paramref name="match"/> holds for, which <paramref name="what"/> describes, and returns the first.
+    /// </summary>
+    public async Task<string> LoggedAsync<T>(Func<string, bool> match, string what)
     {
         var waited = Stopwatch.StartNew();
-        while (!Messages<T>().Contains(message))
+        while (true)
         {
+            if (Messages<T>().FirstOrDefault(match) is { } logged)
+                return logged;
+
             if (waited.Elapsed > Timeouts.Observe)
-                throw new TimeoutException($"Waited {Timeouts.Observe.TotalSeconds:0} s for {typeof(T).Name} to log '{message}'.");
+                throw new TimeoutException($"Waited {Timeouts.Observe.TotalSeconds:0} s for {typeof(T).Name} to log {what}.");
 
             await Task.Delay(TimeSpan.FromMilliseconds(10), TestContext.Current.CancellationToken);
         }
+    }
+
+    private static string Format(LogEvent logEvent)
+    {
+        using var writer = new StringWriter();
+        Formatter.Format(logEvent, writer);
+        return writer.ToString();
     }
 
     public void Dispose() => TestLogging.Captured.TryRemove(_test, out _);

@@ -117,13 +117,13 @@ internal class StateManager
 
     public async Task HandleDeviceAction(Device device, DeviceAction action)
     {
-        // A device without a microphone takes no part in a call or a conversation, so its button
+        // A device that is no intercom takes no part in a call or a conversation, so its button
         // changes neither: it places, joins, accepts and rejects no call, and leaves a ringing
         // call's alarm set.
-        if (!device.HasMicrophone)
+        if (!device.IsIntercom)
         {
             Logger.Information(
-                "Device {Device} has no microphone, so its {DeviceAction} does nothing",
+                "Device {Device} is no intercom, so its {DeviceAction} does nothing",
                 device.DeviceId,
                 action
             );

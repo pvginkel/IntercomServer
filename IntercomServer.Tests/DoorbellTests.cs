@@ -5,8 +5,9 @@ namespace IntercomServer.Tests;
 
 /// <summary>
 /// The doorbell, which Home Assistant rings on <c>intercom/server/set/ring_doorbell</c>, plays on
-/// every device that can take a call, online, enabled and with a microphone, and on each online
-/// device <c>DOORBELL_EXTRA_DEVICES</c> names, whatever call those devices are in. It plays on no
+/// each online device that lists <c>pa</c> in its capabilities, unless its state reports
+/// <c>enabled: false</c>, and on each device that publishes no capabilities and can take a call,
+/// online, enabled and with a microphone, whatever call those devices are in. It plays on no
 /// other. It replaces a ring in progress, and leaves the call that ring was for waiting.
 /// </summary>
 public sealed class DoorbellTests
@@ -19,7 +20,7 @@ public sealed class DoorbellTests
     private const int RaceAllowance = 5;
 
     [Fact]
-    public async Task The_doorbell_reaches_every_device_that_can_take_a_call_and_no_other()
+    public async Task Without_capabilities_the_doorbell_reaches_every_device_that_can_take_a_call_and_no_other()
     {
         await using var harness = await ServerHarness.StartAsync();
         var first = await harness.AddDeviceAsync("0x0a0001");
@@ -51,61 +52,49 @@ public sealed class DoorbellTests
     }
 
     [Fact]
-    public async Task The_setting_adds_the_devices_it_names_while_they_are_online_enabled_or_not()
+    public async Task The_doorbell_plays_on_each_online_device_that_lists_pa_unless_its_state_reports_it_disabled()
     {
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?>
-            {
-                ["DOORBELL_EXTRA_DEVICES"] = " 0x0a0002 ,0x0a0003, 0x0a0004,0x0a0005,0x0a00ff",
-            }
-        );
-        var control = await harness.AddDeviceAsync("0x0a0001");
-        var withoutMicrophone = await harness.AddDeviceAsync("0x0a0002");
-        var disabled = await harness.AddDeviceAsync("0x0a0003");
+        await using var harness = await ServerHarness.StartAsync();
+        var withoutCapabilities = await harness.AddDeviceAsync("0x0a0001");
+        var intercom = await harness.AddDeviceAsync("0x0a0002");
+        var withoutMicrophone = await harness.AddDeviceAsync("0x0a0003");
         var toilet = await harness.AddDeviceAsync("0x0a0004", "toilet_automation");
-        var offline = await harness.AddDeviceAsync("0x0a0005");
-        var unlisted = await harness.AddDeviceAsync("0x0a0006");
-        await control.ComeOnlineAsync();
-        await withoutMicrophone.PublishConfigurationAsync(withoutMicrophone.ConfigurationWithoutMicrophone());
+        var disabled = await harness.AddDeviceAsync("0x0a0005");
+        var offline = await harness.AddDeviceAsync("0x0a0006");
+        var intercomOnly = await harness.AddDeviceAsync("0x0a0007");
+        var empty = await harness.AddDeviceAsync("0x0a0008");
+        var unknown = await harness.AddDeviceAsync("0x0a0009");
+        await withoutCapabilities.ComeOnlineAsync();
+        await intercom.PublishConfigurationAsync(intercom.ConfigurationWithCapabilities("intercom", "pa"));
+        await intercom.PublishStateAsync();
+        await withoutMicrophone.PublishConfigurationAsync(
+            TestDevice.WithCapabilities(withoutMicrophone.ConfigurationWithoutMicrophone(), "pa")
+        );
         await withoutMicrophone.PublishStateAsync();
-        await disabled.PublishConfigurationAsync();
-        await disabled.PublishStateAsync(enabled: false);
         // A ToiletAutomation device has no microphone, and its state no enabled.
-        await toilet.PublishConfigurationAsync(toilet.ConfigurationWithoutMicrophone());
+        await toilet.PublishConfigurationAsync(TestDevice.WithCapabilities(toilet.ConfigurationWithoutMicrophone(), "pa"));
         await toilet.PublishAsync("state", """{"online":true}""", retain: true);
-        await offline.PublishConfigurationAsync(offline.ConfigurationWithoutMicrophone());
+        await disabled.PublishConfigurationAsync(disabled.ConfigurationWithCapabilities("intercom", "pa"));
+        await disabled.PublishStateAsync(enabled: false);
+        await offline.PublishConfigurationAsync(offline.ConfigurationWithCapabilities("pa"));
         await offline.PublishStateAsync(online: false);
-        await unlisted.PublishConfigurationAsync(unlisted.ConfigurationWithoutMicrophone());
-        await unlisted.PublishStateAsync();
+        await intercomOnly.PublishConfigurationAsync(intercomOnly.ConfigurationWithCapabilities("intercom"));
+        await intercomOnly.PublishStateAsync();
+        await empty.PublishConfigurationAsync(empty.ConfigurationWithCapabilities());
+        await empty.PublishStateAsync();
+        await unknown.PublishConfigurationAsync(unknown.ConfigurationWithCapabilities("speaker"));
+        await unknown.PublishStateAsync();
 
         await harness.RingDoorbellAsync();
 
-        var toControl = await control.NextPacketsAsync(Packets);
-        foreach (var listed in new[] { withoutMicrophone, disabled, toilet })
+        var doorbell = await withoutCapabilities.NextPacketsAsync(Packets);
+        foreach (var listed in new[] { intercom, withoutMicrophone, toilet })
             Assert.True(
-                AudioPacket.SameAudio(toControl, await listed.NextPacketsAsync(Packets)),
+                AudioPacket.SameAudio(doorbell, await listed.NextPacketsAsync(Packets)),
                 $"Device {listed.DeviceId} got other audio."
             );
-        Assert.Equal(0, offline.ReceivedPacketCount);
-        Assert.Equal(0, unlisted.ReceivedPacketCount);
-    }
-
-    [Theory]
-    [InlineData("0x0a0001,")]
-    [InlineData(" ")]
-    [InlineData("0x0a0001,,0x0a0002")]
-    [InlineData("intercom/client/0x0a0001")]
-    [InlineData("+")]
-    [InlineData("#")]
-    public async Task A_setting_with_an_entry_that_is_no_device_id_stops_the_servers_start(string extraDevices)
-    {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ServerHarness.StartAsync(
-                new Dictionary<string, string?> { ["DOORBELL_EXTRA_DEVICES"] = extraDevices }
-            )
-        );
-
-        Assert.StartsWith("DOORBELL_EXTRA_DEVICES holds ", error.Message);
+        foreach (var passedOver in new[] { disabled, offline, intercomOnly, empty, unknown })
+            Assert.True(passedOver.ReceivedPacketCount == 0, $"Device {passedOver.DeviceId} got the doorbell.");
     }
 
     [Fact]

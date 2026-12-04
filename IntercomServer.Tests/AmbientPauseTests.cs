@@ -11,8 +11,8 @@ namespace IntercomServer.Tests;
 /// stream runs from its start to its end, between its replies too, and a sound that replaces
 /// another keeps the pause from one to the other. A pause keeps the playback's track and its
 /// switch, and any stop during it ends the playback with nothing more sent, the switch off at
-/// once. In production only the doorbell, through <c>DOORBELL_EXTRA_DEVICES</c>, reaches a
-/// device without a microphone, so the ring and the reply reach an intercom under the test's
+/// once. Of these, only the doorbell reaches a device that is no intercom, through its
+/// <c>pa</c>, so the ring and the reply reach an intercom under the test's
 /// <c>AMBIENT_TOPIC_PREFIXES</c>. The resume's lead is <c>PacingTests</c>'.
 /// </summary>
 public sealed class AmbientPauseTests
@@ -27,9 +27,7 @@ public sealed class AmbientPauseTests
     [Fact]
     public async Task The_doorbell_pauses_the_ambient_sound_which_keeps_its_track_and_switch_and_resumes_where_it_stopped_with_the_fade_in()
     {
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?> { ["DOORBELL_EXTRA_DEVICES"] = ToiletId }
-        );
+        await using var harness = await ServerHarness.StartAsync();
         var state = HomeAssistant.StateTopic(ToiletId);
         var observer = await harness.ObserveAsync(state);
         var toilet = await harness.AddToiletAsync(ToiletId);
@@ -199,7 +197,7 @@ public sealed class AmbientPauseTests
     )
     {
         // The cap, counted from the sound's start, comes during the doorbell.
-        var settings = new Dictionary<string, string?> { ["DOORBELL_EXTRA_DEVICES"] = ToiletId };
+        var settings = new Dictionary<string, string?>();
         if (stop == "cap")
             settings["AMBIENT_CAP_SECONDS"] = "2";
         await using var harness = await ServerHarness.StartAsync(settings);

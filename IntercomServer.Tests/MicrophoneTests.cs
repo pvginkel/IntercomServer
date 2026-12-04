@@ -4,11 +4,12 @@ using static IntercomServer.Tests.Harness.Commands;
 namespace IntercomServer.Tests;
 
 /// <summary>
-/// A device whose configuration advertises no <c>in</c> format has no microphone, nor does one
-/// with no configuration. It is never offered a call: a call request does not ring it. Its
-/// click and long click do nothing: they place, join, accept and reject no call, start no
-/// conversation, and leave a ringing call to its alarm. The doorbell reaches it only when
-/// <c>DOORBELL_EXTRA_DEVICES</c> names it (<c>DoorbellTests</c>).
+/// A device that publishes no capabilities is an intercom while it has a microphone. One whose
+/// configuration advertises no <c>in</c> format has none, nor does one with no configuration.
+/// It is never offered a call: a call request does not ring it. Its click and long click do
+/// nothing: they place, join, accept and reject no call, start no conversation, and leave a
+/// ringing call to its alarm. The doorbell does not reach it (<c>DoorbellTests</c>). A device
+/// that lists its capabilities is what they say (<c>CapabilityTests</c>).
 /// </summary>
 public sealed class MicrophoneTests
 {

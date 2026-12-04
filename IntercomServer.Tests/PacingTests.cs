@@ -237,9 +237,7 @@ public sealed class PacingTests
     [Fact]
     public async Task After_a_doorbell_the_ambient_sound_resumes_with_the_device_never_more_than_AMBIENT_PREBUFFER_MS_ahead()
     {
-        await using var harness = await ServerHarness.StartAsync(
-            new Dictionary<string, string?> { ["DOORBELL_EXTRA_DEVICES"] = "0x0b0001" }
-        );
+        await using var harness = await ServerHarness.StartAsync();
         var toilet = await harness.AddToiletAsync("0x0b0001");
         await harness.UploadAsync("Rain", await Tracks.WhiteNoiseAsync("wav", TimeSpan.FromSeconds(1)));
         // Decoded ahead, the doorbell's first packet goes as the ambient sound pauses.

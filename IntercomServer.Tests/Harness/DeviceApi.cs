@@ -128,11 +128,12 @@ internal static class DeviceApi
 
     /// <summary>
     /// The configuration a ToiletAutomation unit publishes: the <c>unique_id</c> its firmware
-    /// gives it, its prefix and its id, no <c>in</c> format, and <see cref="ToiletFormat"/> out.
+    /// gives it, its prefix and its id, no <c>in</c> format, <see cref="ToiletFormat"/> out, and
+    /// the one capability <c>pa</c>, which brings it the doorbell.
     /// </summary>
     public static JsonObject ToiletConfiguration(TestDevice toilet)
     {
-        var configuration = toilet.ConfigurationWithoutMicrophone();
+        var configuration = TestDevice.WithCapabilities(toilet.ConfigurationWithoutMicrophone(), "pa");
         configuration["unique_id"] = UniqueId(toilet);
         configuration["audio_formats"]!["out"]!["sample_rate"] = ToiletFormat.SampleRate;
         return configuration;

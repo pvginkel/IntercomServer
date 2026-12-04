@@ -35,11 +35,6 @@ internal class DeviceManager
         return _devices.Values.Where(filter);
     }
 
-    public IEnumerable<Device> GetAllOnline()
-    {
-        return GetWhere(p => p.State != null && p.State.Online.GetValueOrDefault());
-    }
-
     public IEnumerable<Device> GetAllCallCapable()
     {
         return GetWhere(p => p.CanTakeCall);

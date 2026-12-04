@@ -92,7 +92,8 @@ public sealed class SimDevice(string deviceId, IPEndPoint endpoint)
                 DeviceAudioFormat.FromAudioFormat(AudioConstants.AudioFormat)
             ),
             new DeviceDeviceConfiguration("Pieter", "Test Intercom", DeviceId, "develop"),
-            $"{Endpoint.Address}:{Endpoint.Port}"
+            $"{Endpoint.Address}:{Endpoint.Port}",
+            Capabilities: null
         );
     }
 

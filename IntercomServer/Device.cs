@@ -36,15 +36,39 @@ internal class Device(string topicPrefix, string deviceId)
     /// </summary>
     public AudioFormat? InputFormat => Supported(Configuration?.AudioFormats?.In);
 
+    /// <summary>The capability that makes a device an intercom, <see cref="IsIntercom"/>.</summary>
+    public const string IntercomCapability = "intercom";
+
+    /// <summary>The capability that has a device play what is broadcast, <see cref="PlaysDoorbell"/>.</summary>
+    public const string PaCapability = "pa";
+
     /// <summary>
     /// Whether the device advertises an <c>audio_formats.in</c>, in any format: a call's audio
-    /// goes from device to device, and a conversation also needs an <see cref="InputFormat"/>. A
-    /// device without a microphone is never offered a call or a ChatGPT conversation.
+    /// goes from device to device, and a conversation also needs an <see cref="InputFormat"/>.
     /// </summary>
     public bool HasMicrophone => Configuration?.AudioFormats?.In != null;
 
-    /// <summary>Whether the device can take a call: online, enabled, and with a microphone.</summary>
-    public bool CanTakeCall => State is { Online: true, Enabled: true } && HasMicrophone;
+    /// <summary>
+    /// Whether the device takes part in calls and ChatGPT conversations, and its button acts: it
+    /// lists <see cref="IntercomCapability"/>, or, publishing no capabilities, has a microphone.
+    /// </summary>
+    public bool IsIntercom =>
+        Configuration?.Capabilities is { } capabilities
+            ? capabilities.Contains(IntercomCapability)
+            : HasMicrophone;
+
+    /// <summary>Whether the device can take a call: online, enabled, and an intercom.</summary>
+    public bool CanTakeCall => State is { Online: true, Enabled: true } && IsIntercom;
+
+    /// <summary>
+    /// Whether the doorbell plays on the device: online and listing <see cref="PaCapability"/>,
+    /// unless its state reports <c>enabled: false</c>, as a device without an Enabled switch
+    /// reports none; or, publishing no capabilities, while it can take a call.
+    /// </summary>
+    public bool PlaysDoorbell =>
+        Configuration?.Capabilities is { } capabilities
+            ? State is { Online: true, Enabled: not false } && capabilities.Contains(PaCapability)
+            : CanTakeCall;
 
     // The server's audio paths carry mono 16-bit PCM. The rates span telephony to studio audio,
     // and bound what a configuration from the network makes the server decode and hold.

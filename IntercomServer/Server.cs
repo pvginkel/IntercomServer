@@ -11,7 +11,6 @@ internal class Server(
     IMqttClient client,
     ServerConfiguration configuration,
     DevicesConfiguration devicesConfiguration,
-    DoorbellConfiguration doorbellConfiguration,
     DeviceManager devices,
     StateManager state,
     AlarmManager alarmManager,
@@ -310,11 +309,7 @@ internal class Server(
                 if (message.ConvertPayloadToString() == "true")
                 {
                     playbackManager.StartPlayback(
-                        devices
-                            .GetAllOnline()
-                            .Where(p =>
-                                p.CanTakeCall || doorbellConfiguration.ExtraDevices.Contains(p.DeviceId)
-                            ),
+                        devices.GetWhere(p => p.PlaysDoorbell),
                         Constants.AudioFiles.Doorbell
                     );
                 }
@@ -413,11 +408,19 @@ internal class Server(
 
                 device.ParseConfiguration(payload);
 
-                Logger.Information(
-                    "Received configuration for device {Device} configuration {Configuration}",
-                    device.DeviceId,
-                    device.Configuration
-                );
+                if (device.Configuration?.Capabilities is { } capabilities)
+                    Logger.Information(
+                        "Received configuration for device {Device} configuration {Configuration} capabilities {Capabilities}",
+                        device.DeviceId,
+                        device.Configuration,
+                        capabilities
+                    );
+                else
+                    Logger.Information(
+                        "Received configuration for device {Device} configuration {Configuration}, which publishes no capabilities, so its microphone decides its calls and the doorbell",
+                        device.DeviceId,
+                        device.Configuration
+                    );
 
                 ambientSwitch.HandleConfiguration(device);
                 break;

@@ -119,6 +119,20 @@ internal sealed class TestDevice : IAsyncDisposable
         return configuration;
     }
 
+    /// <summary>
+    /// The default configuration listing <paramref name="capabilities"/>, as firmware that
+    /// publishes them does: an intercom's lists <c>intercom</c> and <c>pa</c>.
+    /// </summary>
+    public JsonObject ConfigurationWithCapabilities(params string[] capabilities) =>
+        WithCapabilities(DefaultConfiguration(), capabilities);
+
+    /// <summary><paramref name="configuration"/>, listing <paramref name="capabilities"/>.</summary>
+    public static JsonObject WithCapabilities(JsonObject configuration, params string[] capabilities)
+    {
+        configuration["capabilities"] = new JsonArray([.. capabilities.Select(capability => JsonValue.Create(capability))]);
+        return configuration;
+    }
+
     public static JsonObject Mono16Khz16Bit() =>
         new()
         {
