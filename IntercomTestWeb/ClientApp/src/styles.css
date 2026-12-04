@@ -139,12 +139,16 @@ select {
   flex: 1;
   overflow-y: auto;
   padding: 12px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  /* As many columns as fit at 480px each (the real card's action row); one on a narrow window. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr));
+  align-items: start;
+  align-content: start;
   gap: 10px;
 }
 
 .empty {
+  grid-column: 1 / -1;
   color: var(--muted);
 }
 
@@ -153,7 +157,6 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
-  max-width: 640px;
 }
 
 .card.sim {
@@ -247,6 +250,7 @@ select {
 
 .card-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
   margin-top: 10px;
