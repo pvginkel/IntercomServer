@@ -8,7 +8,7 @@ namespace IntercomServer.ChatGpt;
 
 /// <summary>
 /// The bridge's client of OpenAI's Live API: one session over a WebSocket at <see cref="Endpoint"/>,
-/// authenticated with the server's API key, which never leaves the server. No OpenAI SDK for .NET
+/// or the address <see cref="ChatGptConfiguration.LiveUrl"/> names instead, authenticated with the server's API key, which never leaves the server. No OpenAI SDK for .NET
 /// speaks Live. A session starts with what Live fixes for its whole life (<see cref="LiveSessionOptions"/>),
 /// then takes the microphone through <see cref="AppendInputAudioAsync"/> and hands on what OpenAI
 /// sends through <see cref="ReceiveAllAsync"/>, which one reader takes. The backend the session
@@ -22,6 +22,7 @@ namespace IntercomServer.ChatGpt;
 /// </summary>
 internal sealed class LiveSession : IDisposable
 {
+    /// <summary>OpenAI's address of the Live API, which <see cref="ChatGptConfiguration.LiveUrl"/> defaults to.</summary>
     public static readonly Uri Endpoint = new("wss://api.openai.com/v1/live/sessions");
 
     private readonly ClientWebSocket _socket;
@@ -48,10 +49,12 @@ internal sealed class LiveSession : IDisposable
     public static int RateFor(int microphoneRate) => microphoneRate <= 16000 ? 16000 : 24000;
 
     /// <summary>
-    /// Opens a session and starts it with <paramref name="options"/>, returning once OpenAI has
-    /// started it. Throws <see cref="LiveSessionException"/> when OpenAI refuses it.
+    /// Opens a session at <paramref name="endpoint"/> and starts it with <paramref name="options"/>,
+    /// returning once OpenAI has started it. Throws <see cref="LiveSessionException"/> when OpenAI
+    /// refuses it.
     /// </summary>
     public static async Task<LiveSession> StartAsync(
+        Uri endpoint,
         string apiKey,
         LiveSessionOptions options,
         CancellationToken cancellationToken
@@ -61,7 +64,7 @@ internal sealed class LiveSession : IDisposable
         socket.Options.SetRequestHeader("Authorization", $"Bearer {apiKey}");
         try
         {
-            await socket.ConnectAsync(Endpoint, cancellationToken);
+            await socket.ConnectAsync(endpoint, cancellationToken);
             await SendAsync(socket, StartMessage(options), cancellationToken);
 
             // Nothing else is sent before OpenAI answers session.start.

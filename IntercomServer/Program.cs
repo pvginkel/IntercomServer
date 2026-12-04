@@ -58,6 +58,11 @@ internal partial class Program
                 ? seconds
                 : throw new InvalidOperationException($"{setting} must be a whole number of seconds, not '{value}'.");
 
+        static Uri WebSocketAddress(string setting, string value) =>
+            Uri.TryCreate(value, UriKind.Absolute, out var address) && address.Scheme is "ws" or "wss"
+                ? address
+                : throw new InvalidOperationException($"{setting} must be a ws:// or wss:// address, not '{value}'.");
+
         static int WholeMilliseconds(string setting, string value) =>
             int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var milliseconds)
                 ? milliseconds
@@ -269,6 +274,12 @@ internal partial class Program
                         CloseOutTimeoutSeconds = env("CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS") is { Length: > 0 } closeOutTimeout
                             ? WholeSeconds("CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS", closeOutTimeout)
                             : new ChatGptConfiguration().CloseOutTimeoutSeconds,
+                        StartTimeoutSeconds = env("CHATGPT_START_TIMEOUT_SECONDS") is { Length: > 0 } startTimeout
+                            ? WholeSeconds("CHATGPT_START_TIMEOUT_SECONDS", startTimeout)
+                            : new ChatGptConfiguration().StartTimeoutSeconds,
+                        LiveUrl = env("CHATGPT_LIVE_URL") is { Length: > 0 } liveUrl
+                            ? WebSocketAddress("CHATGPT_LIVE_URL", liveUrl)
+                            : new ChatGptConfiguration().LiveUrl,
                         McpConfigFile = env("MCP_CONFIG_FILE") is { Length: > 0 } mcpFile
                             ? mcpFile
                             : new ChatGptConfiguration().McpConfigFile,
@@ -303,6 +314,7 @@ internal partial class Program
                 services.AddSingleton(new AudioProbe("ffprobe"));
                 services.AddSingleton<TrackStore>();
                 services.AddSingleton<Server>();
+                services.AddSingleton<ServerLock>();
                 services.AddSingleton<DeviceManager>();
                 services.AddSingleton<StateManager>();
                 services.AddSingleton<MqttClientFactory>();

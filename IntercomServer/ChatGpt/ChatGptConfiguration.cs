@@ -65,6 +65,19 @@ internal class ChatGptConfiguration
     /// </summary>
     public int CloseOutTimeoutSeconds { get; init; } = 30;
 
+    /// <summary>
+    /// The time limit, in seconds, on OpenAI's start of a conversation's session, after which the
+    /// start fails and the device is reset. A start takes a second or so; the limit is for one
+    /// OpenAI takes and never answers. Must be greater than zero.
+    /// </summary>
+    public int StartTimeoutSeconds { get; init; } = 10;
+
+    /// <summary>
+    /// The address of OpenAI's Live API, which a conversation's session is started at: OpenAI's own
+    /// unless the test suite points it at a stand-in.
+    /// </summary>
+    public Uri LiveUrl { get; init; } = LiveSession.Endpoint;
+
     /// <summary>Path to the JSON file describing the MCP servers to expose as tools.</summary>
     public string McpConfigFile { get; init; } = "mcpservers.json";
 
@@ -135,6 +148,9 @@ internal class ChatGptConfiguration
             throw new InvalidOperationException(
                 "CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS must be greater than zero."
             );
+
+        if (StartTimeoutSeconds <= 0)
+            throw new InvalidOperationException("CHATGPT_START_TIMEOUT_SECONDS must be greater than zero.");
 
         if (MicGateAttackMs < 0)
             throw new InvalidOperationException("CHATGPT_MIC_GATE_ATTACK_MS must not be negative.");

@@ -22,6 +22,7 @@ internal class StateManager
     private readonly PlaybackManager _playbackManager;
     private readonly ConversationManager _conversation;
     private readonly AudioEndpointResolver _audioEndpointResolver;
+    private readonly ServerLock _serverLock;
     private CancellationTokenSource? _ringingPlayback;
 
     public bool IsAutoAccept { get; set; }
@@ -32,7 +33,8 @@ internal class StateManager
         IMqttClient client,
         PlaybackManager playbackManager,
         ConversationManager conversation,
-        AudioEndpointResolver audioEndpointResolver
+        AudioEndpointResolver audioEndpointResolver,
+        ServerLock serverLock
     )
     {
         _devices = devices;
@@ -41,6 +43,7 @@ internal class StateManager
         _playbackManager = playbackManager;
         _conversation = conversation;
         _audioEndpointResolver = audioEndpointResolver;
+        _serverLock = serverLock;
 
         // When a conversation ends (hang-up, model goodbye, error, disconnect), reset the
         // device that was chatting.
@@ -173,34 +176,66 @@ internal class StateManager
         Logger.Information("Device {Device} started a ChatGPT conversation", device.DeviceId);
 
         Conversation? conversation = null;
-        var started = false;
 
         try
         {
-            // Route the device's audio to/from the server, then start the conversation. It is
+            // Route the device's audio to/from the server, then open the conversation. It is
             // opened before the device records, so it keeps the microphone from its first packet
             // while the session starts.
             await device.AddEndpoint(_client, _audioEndpointResolver.Endpoint);
             await device.SetGreenLed(_client, Constants.LedOn);
             conversation = _conversation.Open(device);
             await device.SetRecording(_client, true);
-
-            if (conversation != null)
-                started = await _conversation.StartAsync(conversation);
         }
         catch (Exception ex)
         {
             Logger.Error(ex, "Failed to start ChatGPT conversation for device {Device}", device.DeviceId);
-        }
 
-        // On a failed start nothing will raise SessionEnded, so undo the device control
-        // here. Otherwise CleanupChat runs via the SessionEnded handler, already so for a start
-        // that was hung up.
-        if (!started)
-        {
             if (conversation != null)
                 _conversation.Discard(conversation);
+            conversation = null;
+        }
+
+        // A conversation that did not open has no session to start, and nothing will raise
+        // SessionEnded, so the device control is undone here.
+        if (conversation == null)
+        {
             await CleanupChat(device);
+            return;
+        }
+
+        // OpenAI takes a second or more to start the session, so the start runs off the MQTT
+        // handler, which goes on to every device's next message. A click that hangs up meanwhile
+        // ends the conversation through End(), and CleanupChat runs via the SessionEnded handler.
+        _ = Task.Run(() => StartSessionAsync(device, conversation));
+    }
+
+    // Starts the session of a conversation StartChat opened, off the MQTT handler. A start that
+    // fails, or runs past its time limit, is undone under the server's lock, and resets the device
+    // only while the conversation is still the device's own. Once a hang-up has ended it, the
+    // hang-up has reset the device, which may since have started another conversation that a reset
+    // would break.
+    private async Task StartSessionAsync(Device device, Conversation conversation)
+    {
+        if (await _conversation.StartAsync(conversation))
+            return;
+
+        try
+        {
+            using (await _serverLock.EnterAsync())
+            {
+                if (_conversation.Discard(conversation))
+                    await CleanupChat(device);
+                else
+                    Logger.Information(
+                        "The ChatGPT conversation of device {Device} whose start failed had already ended, so the device was left as it is",
+                        device.DeviceId
+                    );
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Failed to undo the failed start of the ChatGPT conversation of device {Device}", device.DeviceId);
         }
     }
 

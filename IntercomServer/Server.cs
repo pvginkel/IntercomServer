@@ -1,7 +1,6 @@
 ﻿using System.Text.RegularExpressions;
 using IntercomServer.Utils;
 using MQTTnet;
-using MQTTnet.Internal;
 using MQTTnet.Protocol;
 using Serilog;
 
@@ -17,7 +16,8 @@ internal class Server(
     AlarmManager alarmManager,
     PlaybackManager playbackManager,
     AmbientPlayer ambientPlayer,
-    AmbientSwitch ambientSwitch
+    AmbientSwitch ambientSwitch,
+    ServerLock serverLock
 ) : IAsyncDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<Server>();
@@ -50,7 +50,6 @@ internal class Server(
     private static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromSeconds(30);
 
     private readonly MqttClientFactory _factory = new();
-    private readonly AsyncLock _syncRoot = new();
     private readonly CancellationTokenSource _shutdownCts = new();
 
     private MqttClientOptions? _options;
@@ -235,7 +234,7 @@ internal class Server(
     {
         try
         {
-            using (await _syncRoot.EnterAsync())
+            using (await serverLock.EnterAsync())
             {
                 await e.Action();
             }
@@ -259,7 +258,7 @@ internal class Server(
         var deviceId = match.Groups["device"].Value;
         var topic = match.Groups["topic"].Value;
 
-        using (await _syncRoot.EnterAsync())
+        using (await serverLock.EnterAsync())
         {
             if (deviceId.Length == 0)
             {

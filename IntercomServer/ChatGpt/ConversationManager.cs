@@ -109,13 +109,20 @@ internal sealed class ConversationManager(
         }
     }
 
-    /// <summary>Tears down a conversation <see cref="Open"/> returned whose session did not start (idempotent).</summary>
-    public void Discard(Conversation conversation)
+    /// <summary>
+    /// Tears down a conversation <see cref="Open"/> returned whose session did not start
+    /// (idempotent). Returns whether it was still its device's conversation, compared by identity:
+    /// it is not once a hang-up has ended it, and the device may have opened another since.
+    /// </summary>
+    public bool Discard(Conversation conversation)
     {
-        _conversations.TryRemove(
+        // Conversation keeps object's Equals, so this removes the device's entry only when it is
+        // this very conversation.
+        var wasCurrent = _conversations.TryRemove(
             new KeyValuePair<string, Conversation>(conversation.Device.DeviceId, conversation)
         );
         conversation.Dispose();
+        return wasCurrent;
     }
 
     /// <summary>Ends the conversation for a device, if any (idempotent).</summary>

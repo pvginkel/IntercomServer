@@ -152,7 +152,9 @@ internal sealed class Conversation
     /// <summary>
     /// Starts the conversation's Live session and bridges the device's audio to it. Returns true
     /// once it is up, and false when <see cref="End"/> ended the conversation while it started.
-    /// Throws when OpenAI refuses the session or cannot be reached.
+    /// Throws when OpenAI refuses the session or cannot be reached, and a
+    /// <see cref="TimeoutException"/> when it does not start it within
+    /// <see cref="ChatGptConfiguration.StartTimeoutSeconds"/>.
     /// </summary>
     public async Task<bool> StartAsync()
     {
@@ -165,15 +167,32 @@ internal sealed class Conversation
         }
 
         LiveSession session;
-        try
+        using (var limit = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
-            session = await LiveSession.StartAsync(_configuration.ApiKey!, BuildSessionOptions(), token);
-        }
-        catch (Exception) when (token.IsCancellationRequested)
-        {
-            // Only DisposeResources cancels the token, and while the session starts only End()
-            // leads there: the start was hung up.
-            return false;
+            limit.CancelAfter(TimeSpan.FromSeconds(_configuration.StartTimeoutSeconds));
+            try
+            {
+                session = await LiveSession.StartAsync(
+                    _configuration.LiveUrl,
+                    _configuration.ApiKey!,
+                    BuildSessionOptions(),
+                    limit.Token
+                );
+            }
+            catch (Exception) when (token.IsCancellationRequested)
+            {
+                // Only DisposeResources cancels the token, and while the session starts only End()
+                // leads there: the start was hung up.
+                return false;
+            }
+            catch (Exception ex) when (limit.IsCancellationRequested)
+            {
+                // OpenAI took the start and did not answer it in time.
+                throw new TimeoutException(
+                    $"OpenAI did not start the Live session within {_configuration.StartTimeoutSeconds} s.",
+                    ex
+                );
+            }
         }
 
         lock (_stateLock)
