@@ -151,6 +151,7 @@ by the project owner.
 | `GET /api/devices` | Snapshot of real + simulated devices (config + last state). |
 | `POST /api/devices/{id}/volume` | Set playback volume. |
 | `POST /api/devices/{id}/enabled` | Enable/disable. |
+| `POST /api/devices/{id}/occasional-sound` | Play the server's occasional sound on the device now. |
 | `POST /api/devices/{id}/identify` | Identify. |
 | `POST /api/devices/{id}/restart` | Restart. |
 | `POST /api/devices/{id}/audio-config` | Push `AudioConfiguration`. |
@@ -158,6 +159,7 @@ by the project owner.
 | `POST /api/sim-devices` / `DELETE /api/sim-devices/{id}` | Add/remove a simulated device. |
 | `POST /api/sim-devices/{id}/action` | `click` / `long_click`. |
 | `POST /api/server/doorbell` | Ring doorbell. |
+| `POST /api/server/occasional-sound` | Play the server's occasional sound now, on a speaker it draws. |
 | `POST /api/server/auto-accept` | Toggle auto-accept. |
 | `POST /api/aec/{record\|play\|clear}` | AEC sample control. |
 | `POST /api/aec/device` · `POST /api/aec/mode` | Select target device · waveform/spectrogram. |
@@ -242,9 +244,9 @@ Bandwidth: ~16 spectrogram columns/sec × 512 bytes ≈ 8 KB/s. Negligible.
 
 | WPF window/control | React component | Notes |
 |--------------------|-----------------|-------|
-| `MainWindow` | `<Console>` | Toolbar (add device, doorbell, auto-accept, AEC) + two lists. |
+| `MainWindow` | `<Console>` | Toolbar (add device, doorbell, play occasional sound, auto-accept, AEC) + two lists. |
 | `IntercomClientControl` (simulated) | `<SimDeviceCard>` | Mic/speaker pickers via `navigator.mediaDevices.enumerateDevices()`; click/long-click; opens the audio WS. |
-| `RealDeviceControl` | `<RealDeviceCard>` | Name, volume, LEDs, enabled/recording/playing, configure/identify/restart/remove. |
+| `RealDeviceControl` | `<RealDeviceCard>` | Name, volume, LEDs, enabled/recording/playing, configure/play occasional sound/identify/restart/remove. |
 | `AECTestWindow` | `<AecView>` | Device picker, record/play/clear, spectrogram toggle, `<canvas>`, audio WS. |
 | `AudioConfigurationWindow` | `<AudioConfigDialog>` | Numeric form + copy/paste JSON. |
 
@@ -386,7 +388,10 @@ intercom/client/<deviceId>/state           (retained, device→) DeviceState JSO
 intercom/client/<deviceId>/set/<x>          (→device) recording, red_led, green_led,
                                               add_endpoint, remove_endpoint, volume,
                                               identify, restart, enabled, audio_config, action
-intercom/server/set/<x>                     (→server) ring_doorbell, auto_accept
+intercom/server/set/<x>                     (→server) ring_doorbell, auto_accept,
+                                              play_occasional_sound
+intercom/server/devices/<deviceId>/set/play_occasional_sound
+                                            (→server) true
 ```
 
 JSON convention: `snake_case`, ignore-null. (Today duplicated in `IntercomClient` and

@@ -25,7 +25,10 @@ across every prefix.
 
 Home Assistant publishes to the server itself: `intercom/server/set/ring_doorbell`,
 `intercom/server/set/auto_accept`, and each ambient switch's
-`intercom/server/devices/<device_id>/set/ambient`. The server says, retained, on
+`intercom/server/devices/<device_id>/set/ambient`. IntercomTestWeb publishes the occasional
+sound's triggers, `intercom/server/set/play_occasional_sound` and
+`intercom/server/devices/<device_id>/set/play_occasional_sound`
+([`occasional-sound.md`](occasional-sound.md#a-trigger)). The server says, retained, on
 `intercom/server/status` whether it is connected: `online` once it has subscribed after each
 connect, and `offline` at a clean stop or, by its MQTT last will, once the broker has lost the
 connection.

@@ -1,7 +1,8 @@
 # Occasional sound
 
 Now and then, inside a window of the day, the server plays a track set to Occasional, once, on a
-speaker drawn at random among the idle ones: one sound at a time for the whole house. The tracks
+speaker drawn at random among the idle ones: one sound at a time for the whole house. A
+[trigger](#a-trigger) plays one now, on a speaker drawn or on a device it names. The tracks
 are the ones the server keeps under `<DATA_DIR>/ambient`, in [`web-host.md`](web-host.md), where
 a track is set to Occasional; with none set to Occasional, the player plays nothing. Nothing of
 it shows in Home Assistant or in `GET /api/devices`, whose `track` is the ambient sound's
@@ -10,13 +11,14 @@ it shows in Home Assistant or in `GET /api/devices`, whose `track` is the ambien
 ## A moment
 
 - **The wait.** The player waits a time drawn at random, anew each time, from
-  `OCCASIONAL_WAIT_MIN_SECONDS` to `OCCASIONAL_WAIT_MAX_SECONDS`, then meets a moment, and draws
-  the next wait only once that moment is over: its sound has ended, or it played none. The first
-  wait starts with the server.
+  `OCCASIONAL_WAIT_MIN_SECONDS` to `OCCASIONAL_WAIT_MAX_SECONDS`, or until a trigger cuts it
+  short, then meets a moment, and draws the next wait only once that moment is over: its sound
+  has ended, or it played none. The first wait starts with the server.
 - **The window.** A moment plays a sound only from `OCCASIONAL_WINDOW_START` until
   `OCCASIONAL_WINDOW_END`, the start included and the end not, on the server's local clock (see
   [Settings](#settings)). The window lies within one day, and bounds when a sound starts: one
-  started before its end plays on past it. A moment outside it does nothing and logs nothing.
+  started before its end plays on past it. A moment outside it does nothing and logs nothing,
+  unless a trigger met it.
 - **The track** is the next of the round. A round is the Occasional tracks not yet played in it,
   read from the store at each moment, so a track set to Occasional mid-round joins it and one set
   to another state leaves it. The pick is at random among them, and runs with the open of the
@@ -27,13 +29,48 @@ it shows in Home Assistant or in `GET /api/devices`, whose `track` is the ambien
   knows under `DEVICES_TOPIC_PREFIXES` ([`devices.md`](devices.md)), under
   `AMBIENT_TOPIC_PREFIXES` or not and an intercom that is not `enabled` among them, that is
   online, advertises an endpoint the server can parse and an `audio_formats.out` of mono 16-bit
-  PCM at 8 to 192 kHz, and is not named in `OCCASIONAL_EXCLUDED_DEVICES`. With no speaker idle,
+  PCM at 8 to 192 kHz, and is not named in `OCCASIONAL_EXCLUDED_DEVICES`, which a trigger that
+  names the device overrides. With no speaker idle,
   the moment is skipped, logging `No speaker is idle, so this moment plays no occasional sound`,
   and the track keeps its turn.
 - **The turn.** Once its speaker is drawn, the track has had its turn in the round, whatever then
   becomes of its sound.
 
 A moment that fails in any other way is logged as an error, and the next wait is drawn.
+
+## A trigger
+
+A trigger meets a moment now. IntercomTestWeb's **Play Occasional Sound** button, beside
+**Doorbell**, publishes the first of these, and each intercom's **Play Occ. Sound** the second,
+with the payload `true`:
+
+| Topic | Plays on |
+| --- | --- |
+| `intercom/server/set/play_occasional_sound` | a speaker drawn at random among the idle ones |
+| `intercom/server/devices/<device_id>/set/play_occasional_sound` | the device `<device_id>` |
+
+- **Now.** A trigger cuts the wait short, and its moment plays whatever the window. It is
+  otherwise a moment like any other: the round's next track, its turn taken once its speaker is
+  drawn, a moment skipped as above when no speaker is idle, and the next wait drawn once it is
+  over.
+- **On a device.** A trigger that names a device plays on it, though `OCCASIONAL_EXCLUDED_DEVICES`
+  names it, while the server knows it and it is a speaker otherwise, and idle. When it is not,
+  nothing plays, the track keeps its turn, and the server logs the warning `Device <device_id>
+  <why>, so the trigger plays no occasional sound on it`, where why is `is not known to the
+  server`, `is offline`, `advertises no audio endpoint the server can parse`, `advertises no
+  audio_formats.out the server can send` or `is busy`.
+- **One at a time.** A trigger while a moment is under way, from the end of its wait until its
+  sound has ended, plays nothing and is not kept for later: it logs `A moment of the occasional
+  sound is under way, so the trigger plays nothing`. One with no track set to Occasional logs
+  `No track is set to Occasional, so the trigger plays no occasional sound`.
+- **The log.** Each trigger logs, as it comes, `Received a trigger of the occasional sound`, and
+  `on device <device_id>` after it when it names one.
+- **Ignored.** A retained trigger would play again each time the server subscribes, so it is
+  ignored, logging `Ignoring the retained trigger <payload> on <topic>`, as a payload other than
+  `true` is, with a warning.
+
+The MQTT handler only hands a trigger on: its moment runs on the player's own task, so a decode
+holds up none of the server's other messages.
 
 ## Idle
 
@@ -83,7 +120,7 @@ does not allow, naming the setting.
 | `OCCASIONAL_WINDOW_END` | `21:00` | The time of day, as `HH:mm`, from which no sound starts. |
 | `OCCASIONAL_WAIT_MIN_SECONDS` | `1200` | The shortest wait before a moment, in whole seconds: 1 or more. |
 | `OCCASIONAL_WAIT_MAX_SECONDS` | `1800` | The longest wait before a moment, in whole seconds: from `OCCASIONAL_WAIT_MIN_SECONDS` to 4294967. |
-| `OCCASIONAL_EXCLUDED_DEVICES` | none | Device ids the player never plays on, comma-separated, each entry trimmed. Each is one topic level: not empty, and holding no `/`, `+` or `#`. |
+| `OCCASIONAL_EXCLUDED_DEVICES` | none | Device ids the player never draws as a speaker, comma-separated, each entry trimmed; a trigger that names one plays on it all the same. Each is one topic level: not empty, and holding no `/`, `+` or `#`. |
 | `OCCASIONAL_LOUDNESS_LUFS` | `-20` | The integrated loudness, in LUFS, every occasional sound is levelled to. |
 
 The server's local clock is the time zone `TZ` names, as the .NET runtime reads it. The same

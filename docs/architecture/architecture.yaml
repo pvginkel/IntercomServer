@@ -71,7 +71,8 @@ applicationInterfaces:
       to register, receive control and the peer UDP endpoints to stream audio to.
       Under intercom/server/ it also carries the server's status and, per device,
       the ambient switch's state and its set/ambient commands, which Home
-      Assistant reads and publishes.
+      Assistant reads and publishes, and the occasional sound's triggers,
+      set/play_occasional_sound, server-wide and per device.
     introduced: 2025-02-17
     lifecycle: active
   - id: if:intercom-http-api,b26a6cfe-20bb-4d14-9d80-02b13a4fc8fd
