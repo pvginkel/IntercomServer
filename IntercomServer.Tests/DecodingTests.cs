@@ -350,7 +350,8 @@ public sealed class DecodingTests
 
         var decoding = DecodeAsync(ffmpeg.Decoder, decode, input, abandon.Token);
         await input.Held.WaitAsync(Timeouts.Observe, TestContext.Current.CancellationToken);
-        Assert.Single(ffmpeg.Processes());
+        // Process.Start returns before the kernel renames the child to FFmpeg's name, so it may take a moment to show.
+        Assert.Single(await ffmpeg.WaitForProcessesAsync(TestContext.Current.CancellationToken));
         await abandon.CancelAsync();
 
         // A decode that waited on an FFmpeg it did not kill would wait for good: FFmpeg blocks on
@@ -491,6 +492,19 @@ public sealed class DecodingTests
             foreach (var process in processes)
                 process.Dispose();
             return ids;
+        }
+
+        /// <summary>Waits, for up to <see cref="Timeouts.Observe"/>, until this FFmpeg runs, and returns its processes.</summary>
+        public async Task<int[]> WaitForProcessesAsync(CancellationToken cancellationToken)
+        {
+            var deadline = DateTime.UtcNow + Timeouts.Observe;
+            while (true)
+            {
+                var ids = Processes();
+                if (ids.Length > 0 || DateTime.UtcNow >= deadline)
+                    return ids;
+                await Task.Delay(10, cancellationToken);
+            }
         }
 
         public void Dispose() => Directory.Delete(_directory, recursive: true);
