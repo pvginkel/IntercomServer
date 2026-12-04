@@ -18,7 +18,8 @@ namespace IntercomServer.ChatGpt;
 /// the backend through <see cref="ContinueAsync"/>. Once the live phase is over the microphone is
 /// muted (<see cref="MuteInputAsync"/>) and the backend handed the close-out
 /// (<see cref="AddBackendMessageAsync"/>) before the session closes (<see cref="CloseAsync"/>), which
-/// cancels what the backend has queued. Sends may come from any thread; they go out one at a time.
+/// cancels what the backend has queued. Sends may come from any thread; they go out one at a time,
+/// and one that has not returned within <see cref="LiveSender.Limit"/> is logged (<see cref="LiveSender"/>).
 /// </summary>
 internal sealed class LiveSession : IDisposable
 {
@@ -26,13 +27,18 @@ internal sealed class LiveSession : IDisposable
     public static readonly Uri Endpoint = new("wss://api.openai.com/v1/live/sessions");
 
     private readonly ClientWebSocket _socket;
-    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly LiveSender _sender;
 
     private LiveSession(ClientWebSocket socket, LiveStarted started)
     {
         _socket = socket;
         Id = started.SessionId;
         Model = started.Model;
+        _sender = new LiveSender(
+            Id,
+            (message, cancellationToken) => SendAsync(socket, message, cancellationToken),
+            LiveSender.Limit
+        );
     }
 
     /// <summary>The session's id, as OpenAI started it.</summary>
@@ -242,18 +248,8 @@ internal sealed class LiveSession : IDisposable
 
     public void Dispose() => _socket.Dispose();
 
-    private async Task SendLockedAsync(JsonObject message, CancellationToken cancellationToken)
-    {
-        await _sendLock.WaitAsync(cancellationToken);
-        try
-        {
-            await SendAsync(_socket, message, cancellationToken);
-        }
-        finally
-        {
-            _sendLock.Release();
-        }
-    }
+    private Task SendLockedAsync(JsonObject message, CancellationToken cancellationToken) =>
+        _sender.SendAsync(message, cancellationToken);
 
     private static Task SendAsync(ClientWebSocket socket, JsonObject message, CancellationToken cancellationToken) =>
         socket.SendAsync(

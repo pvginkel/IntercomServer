@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using IntercomServer.ChatGpt;
+using IntercomServer.Tests.Harness;
 
 namespace IntercomServer.Tests;
 
@@ -15,7 +16,8 @@ namespace IntercomServer.Tests;
 /// tool search with the tools it found, and the backend is then resumed. The close-out mutes the
 /// microphone and hands the backend its prompt as a developer message. These pin the events' shapes
 /// as OpenAI's reference and a session gave them; a session itself needs OpenAI, which the suite
-/// does not cover.
+/// does not cover. A send that has not returned within its limit is logged, with where it waits,
+/// and again when it ends.
 /// </summary>
 public sealed class LiveSessionTests
 {
@@ -246,6 +248,47 @@ public sealed class LiveSessionTests
             }
             """,
             LiveSession.BackendMessage("Het gesprek is beëindigd.")
+        );
+    }
+
+    [Fact]
+    public async Task A_send_that_has_not_returned_in_time_is_logged_with_where_it_waits_and_again_when_it_ends()
+    {
+        using var log = ServerLog.Capture();
+        var socket = new TaskCompletionSource();
+        var sender = new LiveSender(
+            "sess_1",
+            (message, _) =>
+                (string)message["type"]! == "session.input_audio.append" ? socket.Task : Task.CompletedTask,
+            TimeSpan.FromMilliseconds(100)
+        );
+        var token = TestContext.Current.CancellationToken;
+
+        // A send that returns at once logs nothing.
+        await sender.SendAsync(LiveSession.MuteMessage(), token);
+
+        var audio = sender.SendAsync(new JsonObject { ["type"] = "session.input_audio.append" }, token);
+        var resume = sender.SendAsync(LiveSession.ContinueMessage(), token);
+        await log.LoggedAsync<LiveSender>(
+            "A session.input_audio.append send to Live session sess_1 has not returned after 0.1 s: it is in the socket"
+        );
+        await log.LoggedAsync<LiveSender>(
+            "A response.create send to Live session sess_1 has not returned after 0.1 s: it is queued behind a session.input_audio.append send"
+        );
+
+        socket.SetResult();
+        await audio;
+        await resume;
+
+        var messages = log.Messages<LiveSender>();
+        Assert.Equal(4, messages.Count);
+        Assert.Contains(
+            messages,
+            message => message.StartsWith("The session.input_audio.append send to Live session sess_1 ended after ")
+        );
+        Assert.Contains(
+            messages,
+            message => message.StartsWith("The response.create send to Live session sess_1 ended after ")
         );
     }
 
