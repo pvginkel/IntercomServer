@@ -227,6 +227,31 @@ public sealed class DecodingTests
         Assert.InRange(measured.Loudness, ToneLoudness - 6.5, ToneLoudness - 5.5);
     }
 
+    // The meter reads no block in audio shorter than its 400 ms, and would give its floor, -70
+    // LUFS: a sound of 200 ms measures as the one block that holds it, its power over 400 ms,
+    // 3 dB below the tone's own loudness.
+    [Theory]
+    [InlineData("wav", 16000)]
+    [InlineData("mp3", 48000)]
+    public async Task A_sound_shorter_than_400_ms_measures_as_the_one_block_that_holds_it_and_decodes_unpadded(
+        string extension,
+        int sampleRate
+    )
+    {
+        var format = new AudioFormat(AudioChannelLayout.Mono, sampleRate, 16);
+        var length = TimeSpan.FromMilliseconds(200);
+
+        var measured = await new AudioDecoder("ffmpeg").DecodeMeasuredAsync(
+            "a short recording",
+            new MemoryStream(await Tracks.RecordingAsync(extension, length)),
+            format,
+            TestContext.Current.CancellationToken
+        );
+
+        AssertLength(length, measured.Pcm, format);
+        Assert.InRange(measured.Loudness, ToneLoudness - 3.5, ToneLoudness - 2.5);
+    }
+
     [Fact]
     public async Task Silence_measures_at_the_meters_floor_with_a_peak_of_minus_infinity()
     {

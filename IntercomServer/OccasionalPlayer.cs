@@ -20,9 +20,10 @@ namespace IntercomServer;
 /// one. The round is held in memory only. A speaker is a device the server knows, online,
 /// advertising an endpoint and a format the server can send, and not excluded; it is idle with no
 /// ambient playback, no sound <see cref="AudioSender.Interrupt"/> marked, no ChatGPT conversation,
-/// and not calling, ringing or in a call. The sound is the track decoded into the speaker's format
-/// and levelled as the ambient sound is, sent once in real time, each chunk to the endpoint the
-/// device advertises now; it ends early once the device is offline or removed, advertises no
+/// and not calling, ringing or in a call. The sound is the track decoded into the speaker's format,
+/// brought to the loudness <see cref="ServerSettings"/> holds as its start, its peaks limited
+/// (<see cref="Levelling.ApplyLimited"/>), and sent once in real time, each chunk to the endpoint
+/// the device advertises now; it ends early once the device is offline or removed, advertises no
 /// endpoint or another format, or the server stops, whose shutdown waits for it. It gives way: it
 /// ends, not to resume, with nothing more sent, once its speaker is idle no more, and at once at
 /// an ambient start on its speaker, refused or not. Its track has had its turn in the round all
@@ -36,7 +37,8 @@ internal sealed class OccasionalPlayer(
     DeviceManager devices,
     AmbientPlayer ambient,
     ConversationManager conversations,
-    StateManager state
+    StateManager state,
+    ServerSettings settings
 ) : IHostedService
 {
     private static readonly ILogger Logger = Log.ForContext<OccasionalPlayer>();
@@ -220,12 +222,18 @@ internal sealed class OccasionalPlayer(
             return;
         }
 
-        var gain = Levelling.Apply(measured, configuration.Loudness);
+        var loudness = settings.OccasionalLoudness;
+        var (gain, reduction) = Levelling.ApplyLimited(measured, loudness, speaker.Format.SampleRate);
         Logger.Information(
-            "Playing occasional track {Track} on device {Device} at a gain of {Gain:0.0} dB",
+            "Playing occasional track {Track} on device {Device} at a gain of {Gain:0.0} dB to {Target:0.0} LUFS: "
+                + "it measures {Loudness:0.0} LUFS with a peak of {Peak:0.0} dBFS, and the limiter takes up to {Reduction:0.0} dB off it",
             track.Name,
             speaker.Device.DeviceId,
-            gain
+            gain,
+            loudness,
+            measured.Loudness,
+            measured.Peak,
+            reduction
         );
         await StreamAsync(speaker, measured.Pcm, stopping);
         Logger.Information("Ended occasional track {Track} on device {Device}", track.Name, speaker.Device.DeviceId);

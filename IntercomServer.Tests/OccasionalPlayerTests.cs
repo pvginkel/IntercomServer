@@ -15,7 +15,7 @@ namespace IntercomServer.Tests;
 /// ones: any device the server knows, an intercom or a toilet, online, advertising an endpoint
 /// and a format the server can send, and not excluded; idle with no ambient playback, no other
 /// sound of the server's and no ChatGPT reply. The sound is the track decoded into the speaker's
-/// format, levelled to <c>OCCASIONAL_LOUDNESS_LUFS</c> and played once on the device's counter,
+/// format, levelled to the occasional loudness set and played once on the device's counter,
 /// from its start to its end, and it ends early once its device goes offline, is removed or
 /// advertises no endpoint or another format, and at the server's shutdown. Each Occasional track
 /// plays once a round, in an order drawn at random, a round reads the store at each moment, and a
@@ -29,12 +29,11 @@ public sealed class OccasionalPlayerTests
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task A_sound_is_an_Occasional_track_decoded_into_its_speaker_s_format_levelled_to_OCCASIONAL_LOUDNESS_LUFS_and_played_once_from_its_start_to_its_end()
+    public async Task A_sound_is_an_Occasional_track_decoded_into_its_speaker_s_format_levelled_to_the_occasional_loudness_and_played_once_from_its_start_to_its_end()
     {
         using var log = ServerLog.Capture();
-        var settings = await OccasionalSounds.SettingsAsync();
-        settings["OCCASIONAL_LOUDNESS_LUFS"] = "-26";
-        await using var harness = await ServerHarness.StartAsync(settings);
+        await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.SettingsAsync());
+        await harness.SetOccasionalLoudnessAsync(-26);
         // An intercom, under a prefix AMBIENT_TOPIC_PREFIXES does not name.
         var intercom = await harness.AddDeviceAsync("0x0a0001");
         await intercom.ComeOnlineAsync();
@@ -52,13 +51,18 @@ public sealed class OccasionalPlayerTests
         Assert.Equal(track.Length, samples.Length);
         // At full level from its first sample to its last: no fade.
         var gain = AmbientAudio.AssertOnePlayback(samples, track, fade: 0, fadedOut: false);
-        // The noise's peak, about −12 dBFS, stays well below −1 dBFS at this gain.
+        // The noise's peak, about −12 dBFS, stays well below −1 dBFS at this gain: the limiter
+        // takes nothing off it.
         var expected = -26 - measured.Loudness;
         Assert.InRange(gain, expected - 0.01, expected + 0.01);
         // The first two: the next moment plays it again.
         Assert.Equal(
             [
-                $"Playing occasional track Chime on device 0x0a0001 at a gain of {expected.ToString("0.0", CultureInfo.InvariantCulture)} dB",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Playing occasional track Chime on device 0x0a0001 at a gain of {expected:0.0} dB to -26.0 LUFS: it measures "
+                        + $"{measured.Loudness:0.0} LUFS with a peak of {measured.Peak:0.0} dBFS, and the limiter takes up to 0.0 dB off it"
+                ),
                 "Ended occasional track Chime on device 0x0a0001",
             ],
             log.Messages<OccasionalPlayer>().Take(2)
@@ -144,21 +148,14 @@ public sealed class OccasionalPlayerTests
                     ["OCCASIONAL_WAIT_MIN_SECONDS"] = "60",
                     ["OCCASIONAL_WAIT_MAX_SECONDS"] = "90",
                     ["OCCASIONAL_EXCLUDED_DEVICES"] = " 0x0a0001 , 0x0b0001",
-                    ["OCCASIONAL_LOUDNESS_LUFS"] = "-23.5",
                 }
             )
         )
         {
             var configuration = harness.Services.GetRequiredService<OccasionalConfiguration>();
             Assert.Equal(
-                (new TimeOnly(9, 30), new TimeOnly(18, 45), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(90), -23.5),
-                (
-                    configuration.WindowStart,
-                    configuration.WindowEnd,
-                    configuration.ShortestWait,
-                    configuration.LongestWait,
-                    configuration.Loudness
-                )
+                (new TimeOnly(9, 30), new TimeOnly(18, 45), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(90)),
+                (configuration.WindowStart, configuration.WindowEnd, configuration.ShortestWait, configuration.LongestWait)
             );
             Assert.Equal(["0x0a0001", "0x0b0001"], configuration.ExcludedDevices);
         }
@@ -173,19 +170,12 @@ public sealed class OccasionalPlayerTests
                     ["OCCASIONAL_WAIT_MIN_SECONDS"] = unset,
                     ["OCCASIONAL_WAIT_MAX_SECONDS"] = unset,
                     ["OCCASIONAL_EXCLUDED_DEVICES"] = unset,
-                    ["OCCASIONAL_LOUDNESS_LUFS"] = unset,
                 }
             );
             var configuration = harness.Services.GetRequiredService<OccasionalConfiguration>();
             Assert.Equal(
-                (new TimeOnly(8, 0), new TimeOnly(21, 0), TimeSpan.FromSeconds(1200), TimeSpan.FromSeconds(1800), -20.0),
-                (
-                    configuration.WindowStart,
-                    configuration.WindowEnd,
-                    configuration.ShortestWait,
-                    configuration.LongestWait,
-                    configuration.Loudness
-                )
+                (new TimeOnly(8, 0), new TimeOnly(21, 0), TimeSpan.FromSeconds(1200), TimeSpan.FromSeconds(1800)),
+                (configuration.WindowStart, configuration.WindowEnd, configuration.ShortestWait, configuration.LongestWait)
             );
             Assert.Empty(configuration.ExcludedDevices);
         }
@@ -205,8 +195,6 @@ public sealed class OccasionalPlayerTests
     [InlineData("OCCASIONAL_WAIT_MAX_SECONDS=30m", "OCCASIONAL_WAIT_MAX_SECONDS")]
     [InlineData("OCCASIONAL_EXCLUDED_DEVICES=0x0a0001,", "OCCASIONAL_EXCLUDED_DEVICES")]
     [InlineData("OCCASIONAL_EXCLUDED_DEVICES=intercom/client/0x0a0001", "OCCASIONAL_EXCLUDED_DEVICES")]
-    [InlineData("OCCASIONAL_LOUDNESS_LUFS=-20 LUFS", "OCCASIONAL_LOUDNESS_LUFS")]
-    [InlineData("OCCASIONAL_LOUDNESS_LUFS=NaN", "OCCASIONAL_LOUDNESS_LUFS")]
     public async Task A_setting_not_of_its_form_or_breaking_its_rule_stops_the_server_s_start_naming_it(string settings, string named)
     {
         var values = settings.Split(';').Select(setting => setting.Split('=')).ToDictionary(pair => pair[0], pair => (string?)pair[1]);

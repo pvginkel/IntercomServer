@@ -3,9 +3,9 @@ using System.Globalization;
 namespace IntercomServer;
 
 /// <summary>
-/// When the occasional player plays, how long it waits between its moments, the devices it never
-/// plays on, and how its sound is levelled. Populated from environment variables in
-/// <c>Program.cs</c>.
+/// When the occasional player plays, how long it waits between its moments, and the devices it
+/// never plays on. Populated from environment variables in <c>Program.cs</c>. The loudness its
+/// sound is levelled to is a setting the server keeps at run time, <see cref="ServerSettings"/>.
 /// </summary>
 internal class OccasionalConfiguration
 {
@@ -37,21 +37,13 @@ internal class OccasionalConfiguration
     /// </summary>
     public IReadOnlyList<string> ExcludedDevices { get; init; } = [];
 
-    /// <summary>
-    /// The integrated loudness, in LUFS, the player levels every occasional sound to
-    /// (<c>OCCASIONAL_LOUDNESS_LUFS</c>): −20. A setting apart from
-    /// <see cref="AmbientConfiguration.Loudness"/>, as the occasional sound plays on the
-    /// intercoms too.
-    /// </summary>
-    public double Loudness { get; init; } = -20;
-
     /// <summary>Whether an occasional sound may start at <paramref name="time"/>: from the window's start, and before its end.</summary>
     public bool WindowHolds(TimeOnly time) => time >= WindowStart && time < WindowEnd;
 
     /// <summary>
     /// Validates the configuration at startup, throwing on a window that does not start before it
     /// ends, a shortest wait under a second, a longest wait under the shortest or past a delay's
-    /// reach, an excluded entry that cannot be a device id, and a loudness that is not a number.
+    /// reach, and an excluded entry that cannot be a device id.
     /// </summary>
     public void Validate()
     {
@@ -78,9 +70,6 @@ internal class OccasionalConfiguration
                         + "one topic level, neither empty nor holding '/', '+' or '#'."
                 );
         }
-
-        if (!double.IsFinite(Loudness))
-            throw new InvalidOperationException("OCCASIONAL_LOUDNESS_LUFS must be a loudness in LUFS.");
     }
 
     private static string TimeOfDay(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);

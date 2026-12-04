@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using IntercomServer.Utils.Audio;
 
 namespace IntercomServer.Tests.Harness;
@@ -83,6 +84,28 @@ internal static class OccasionalSounds
     /// </summary>
     public static Task TriggerOccasionalAsync(this ServerHarness harness, string? deviceId = null) =>
         harness.PublishAsync(TriggerTopic(deviceId), "true");
+
+    /// <summary>Where the occasional sound's loudness is set, written out, as IntercomTestWeb publishes it.</summary>
+    public const string LoudnessTopic = "intercom/server/set/occasional_loudness";
+
+    /// <summary>Where the server publishes its settings, retained, written out, as IntercomTestWeb reads them.</summary>
+    public const string StateTopic = "intercom/server/state";
+
+    /// <summary>The server's state with the occasional sound's loudness <paramref name="loudness"/>.</summary>
+    public static JsonObject State(double loudness) => new() { ["occasional_loudness"] = loudness };
+
+    /// <summary>
+    /// Sets the occasional sound's loudness as IntercomTestWeb's slider does, and returns once
+    /// the server has published it: a sound that starts from then on plays at it.
+    /// </summary>
+    public static async Task SetOccasionalLoudnessAsync(this ServerHarness harness, double loudness)
+    {
+        await using var observer = await MqttObserver.SubscribeAsync(harness.Broker, StateTopic);
+        // What the broker retains comes first.
+        await observer.NextAsync();
+        await harness.PublishAsync(LoudnessTopic, loudness.ToString(CultureInfo.InvariantCulture));
+        (await observer.NextAsync()).AssertIs(StateTopic, State(loudness));
+    }
 
     /// <summary>Sets the track <paramref name="name"/> to Occasional.</summary>
     public static async Task SetOccasionalAsync(this ServerHarness harness, string name)

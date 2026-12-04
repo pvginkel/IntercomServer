@@ -14,6 +14,12 @@ namespace IntercomServer;
 internal partial class AudioDecoder(string executable)
 {
     /// <summary>
+    /// The block FFmpeg's EBU R128 meter measures an integrated loudness over: it reads none in
+    /// audio shorter, and gives its floor, −70 LUFS, as it does for silence.
+    /// </summary>
+    public static readonly TimeSpan ShortestMeasured = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>
     /// Decodes <paramref name="input"/> into 16-bit little-endian PCM at the sample rate and
     /// channel count of <paramref name="format"/>. <paramref name="name"/> names the audio in an
     /// error. A read of <paramref name="input"/> that fails ends the decode with that read's error.
@@ -47,7 +53,9 @@ internal partial class AudioDecoder(string executable)
     /// Decodes <paramref name="input"/> as <see cref="DecodeAsync"/> does, and measures it in the
     /// same run with FFmpeg's EBU R128 meter. The meter reads the PCM returned: the audio mixed
     /// down to the channels of <paramref name="format"/> and resampled to its rate, never the
-    /// input's own channels.
+    /// input's own channels. Audio shorter than <see cref="ShortestMeasured"/>, the meter's block,
+    /// is measured as if silence followed it up to that length: the loudness of the one block
+    /// that holds it, where the meter would read none. The PCM returned is not padded.
     /// </summary>
     public async Task<MeasuredAudio> DecodeMeasuredAsync(
         string name,
@@ -70,11 +78,21 @@ internal partial class AudioDecoder(string executable)
             input,
             [
                 // FFmpeg's -ac and -ar convert after the whole filter chain, so the conversion
-                // into the format sent is filtered ahead of the meter instead. Its frame log is
-                // verbose, below the level FFmpeg logs at; its summary is not.
-                "-af",
-                $"aformat=sample_fmts=s16:channel_layouts={channelLayout}:sample_rates={sampleRate},"
-                    + "ebur128=peak=sample:framelog=verbose",
+                // into the format sent is filtered ahead of the meter instead. The meter reads a
+                // copy of its own, padded, into an output that writes nothing; the PCM goes out
+                // unpadded. Its frame log is verbose, below the level FFmpeg logs at; its summary
+                // is not.
+                "-filter_complex",
+                $"[0:a]aformat=sample_fmts=s16:channel_layouts={channelLayout}:sample_rates={sampleRate},asplit[meter][pcm];"
+                    + $"[meter]apad=whole_dur={ShortestMeasured.TotalSeconds.ToString(CultureInfo.InvariantCulture)},"
+                    + "ebur128=peak=sample:framelog=verbose[measured]",
+                "-map",
+                "[measured]",
+                "-f",
+                "null",
+                "-",
+                "-map",
+                "[pcm]",
                 "-f",
                 "s16le",
             ],
@@ -287,7 +305,7 @@ internal partial class AudioDecoder(string executable)
 
 /// <summary>
 /// PCM that FFmpeg decoded, with its EBU R128 measurement: <paramref name="Loudness"/> is its
-/// integrated loudness in LUFS, −70, the meter's floor, for silence; <paramref name="Peak"/> is its
-/// sample peak in dBFS, negative infinity for silence.
+/// integrated loudness in LUFS, −70, the meter's floor, for silence and for audio too quiet to
+/// measure; <paramref name="Peak"/> is its sample peak in dBFS, negative infinity for silence.
 /// </summary>
 internal sealed record MeasuredAudio(byte[] Pcm, double Loudness, double Peak);

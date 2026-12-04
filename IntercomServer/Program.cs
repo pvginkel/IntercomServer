@@ -173,6 +173,8 @@ internal partial class Program
             {
                 services.AddHostedService(p => p.GetRequiredService<SoundLibrary>());
                 services.AddHostedService(p => p.GetRequiredService<TrackStore>());
+                // Read before Service connects, which publishes them.
+                services.AddHostedService(p => p.GetRequiredService<ServerSettings>());
                 services.AddHostedService<Service>();
                 // Hosted services stop in the reverse of this order, so the playbacks end, and the
                 // switch publishes their ends, while the server is still connected.
@@ -233,9 +235,6 @@ internal partial class Program
                     ExcludedDevices = env("OCCASIONAL_EXCLUDED_DEVICES") is { Length: > 0 } excludedDevices
                         ? excludedDevices.Split(',', StringSplitOptions.TrimEntries)
                         : new OccasionalConfiguration().ExcludedDevices,
-                    Loudness = env("OCCASIONAL_LOUDNESS_LUFS") is { Length: > 0 } occasionalLoudness
-                        ? Lufs("OCCASIONAL_LOUDNESS_LUFS", occasionalLoudness)
-                        : new OccasionalConfiguration().Loudness,
                 };
                 occasionalConfiguration.Validate();
                 services.AddSingleton(occasionalConfiguration);
@@ -313,6 +312,7 @@ internal partial class Program
                 services.AddSingleton(trackConfiguration);
                 services.AddSingleton(new AudioProbe("ffprobe"));
                 services.AddSingleton<TrackStore>();
+                services.AddSingleton<ServerSettings>();
                 services.AddSingleton<Server>();
                 services.AddSingleton<ServerLock>();
                 services.AddSingleton<DeviceManager>();

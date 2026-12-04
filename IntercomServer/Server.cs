@@ -1,4 +1,5 @@
-﻿using System.Text.RegularExpressions;
+﻿using System.Globalization;
+using System.Text.RegularExpressions;
 using IntercomServer.Utils;
 using MQTTnet;
 using MQTTnet.Protocol;
@@ -18,6 +19,7 @@ internal class Server(
     AmbientPlayer ambientPlayer,
     AmbientSwitch ambientSwitch,
     OccasionalPlayer occasionalPlayer,
+    ServerSettings settings,
     ServerLock serverLock
 ) : IAsyncDisposable
 {
@@ -142,6 +144,10 @@ internal class Server(
                 );
             }
         }
+
+        // The settings, retained, ahead of the subscriptions, so a set that comes in through them
+        // publishes after this.
+        await PublishStateAsync(cancellationToken);
 
         // Subscriptions don't survive a reconnect (clean session), so (re)establish them on every
         // successful connect.
@@ -273,7 +279,7 @@ internal class Server(
         {
             if (deviceId.Length == 0)
             {
-                HandleServerMessage(topic, e.ApplicationMessage);
+                await HandleServerMessage(topic, e.ApplicationMessage);
             }
             else
             {
@@ -284,7 +290,7 @@ internal class Server(
         }
     }
 
-    private void HandleServerMessage(string topic, MqttApplicationMessage message)
+    private async Task HandleServerMessage(string topic, MqttApplicationMessage message)
     {
         if (AmbientCommandRe.Match(topic) is { Success: true } ambientCommand)
         {
@@ -322,6 +328,10 @@ internal class Server(
                 TriggerOccasional(null, message);
                 break;
 
+            case "set/occasional_loudness":
+                await SetOccasionalLoudnessAsync(message);
+                break;
+
             default:
                 Logger.Debug("Ignoring message for server on topic {Topic}", topic);
                 break;
@@ -348,6 +358,39 @@ internal class Server(
         }
 
         occasionalPlayer.Trigger(deviceId);
+    }
+
+    // The occasional sound's loudness, in LUFS, which IntercomTestWeb sets. A retained one is
+    // ignored, as a retained trigger is: the server keeps the setting itself, and one the broker
+    // kept would set it again at each subscribe, over whatever was set since.
+    private async Task SetOccasionalLoudnessAsync(MqttApplicationMessage message)
+    {
+        var payload = message.ConvertPayloadToString();
+
+        if (message.Retain)
+        {
+            Logger.Information("Ignoring the retained occasional loudness {Payload} on {Topic}", payload, message.Topic);
+            return;
+        }
+
+        if (
+            !double.TryParse(payload, NumberStyles.Float, CultureInfo.InvariantCulture, out var loudness)
+            || !ServerSettings.IsOccasionalLoudness(loudness)
+        )
+        {
+            Logger.Warning(
+                "Ignoring the occasional loudness {Payload} on {Topic}, which is not a loudness from {Quietest} to {Loudest} LUFS",
+                payload,
+                message.Topic,
+                ServerSettings.QuietestOccasionalLoudness,
+                ServerSettings.LoudestOccasionalLoudness
+            );
+            return;
+        }
+
+        await settings.SetOccasionalLoudnessAsync(loudness, _shutdownCts.Token);
+        Logger.Information("The occasional sound's loudness is {Loudness} LUFS from its next sound", loudness);
+        await PublishStateAsync(_shutdownCts.Token);
     }
 
     private async Task HandleClientMessage(
@@ -443,6 +486,17 @@ internal class Server(
             new MqttApplicationMessageBuilder()
                 .WithTopic(StatusTopic)
                 .WithPayload(status)
+                .WithRetainFlag()
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+                .Build(),
+            cancellationToken
+        );
+
+    private Task PublishStateAsync(CancellationToken cancellationToken) =>
+        client.PublishAsync(
+            new MqttApplicationMessageBuilder()
+                .WithTopic(ServerSettings.StateTopic)
+                .WithPayload(settings.State())
                 .WithRetainFlag()
                 .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
                 .Build(),
