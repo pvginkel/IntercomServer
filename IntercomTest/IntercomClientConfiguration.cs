@@ -1,4 +1,4 @@
-﻿namespace IntercomTest;
+namespace IntercomTest;
 
 internal record IntercomClientConfiguration(
     string DeviceId,

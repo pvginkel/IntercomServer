@@ -1,4 +1,4 @@
-﻿namespace IntercomTest;
+namespace IntercomTest;
 
 internal class ComboBoxItem(string label, object tag)
 {

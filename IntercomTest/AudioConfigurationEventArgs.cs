@@ -1,4 +1,4 @@
-﻿using IntercomServer.Utils;
+using IntercomServer.Utils;
 
 namespace IntercomTest;
 

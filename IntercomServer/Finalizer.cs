@@ -1,4 +1,4 @@
-﻿namespace IntercomServer;
+namespace IntercomServer;
 
 internal class Finalizer(Action action) : IDisposable
 {

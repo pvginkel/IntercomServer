@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using IntercomServer.Utils;
 using NAudio.Wave;
 using Serilog;

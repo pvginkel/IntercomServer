@@ -1,4 +1,4 @@
-﻿<local:BaseWindow x:Class="IntercomTest.AECTestWindow"
+<local:BaseWindow x:Class="IntercomTest.AECTestWindow"
                   x:ClassModifier="internal"
                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

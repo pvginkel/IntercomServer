@@ -1,4 +1,4 @@
-﻿namespace IntercomTest.SoundRendering;
+namespace IntercomTest.SoundRendering;
 
 internal interface ISoundRenderer
 {

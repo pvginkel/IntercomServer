@@ -1,4 +1,4 @@
-﻿namespace IntercomServer.Utils.Audio;
+namespace IntercomServer.Utils.Audio;
 
 public record AudioFormat(AudioChannelLayout ChannelLayout, int SampleRate, int BitRate)
 {

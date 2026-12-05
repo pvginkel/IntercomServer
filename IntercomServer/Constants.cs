@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using IntercomServer.Utils;
 using IntercomServer.Utils.Audio;
 

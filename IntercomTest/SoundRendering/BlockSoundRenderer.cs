@@ -1,4 +1,4 @@
-﻿namespace IntercomTest.SoundRendering;
+namespace IntercomTest.SoundRendering;
 
 internal abstract class BlockSoundRenderer(int blockSize = 200) : ISoundRenderer
 {

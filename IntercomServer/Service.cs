@@ -1,4 +1,4 @@
-﻿using IntercomServer.ChatGpt;
+using IntercomServer.ChatGpt;
 using Microsoft.Extensions.Hosting;
 using Serilog;
 

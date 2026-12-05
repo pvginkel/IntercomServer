@@ -1,4 +1,4 @@
-﻿namespace IntercomServer.Utils;
+namespace IntercomServer.Utils;
 
 public record DeviceState(
     bool? Online,

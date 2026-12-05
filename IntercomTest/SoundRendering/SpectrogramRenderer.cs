@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media.Imaging;
 using NAudio.Dsp;
 using Window = MathNet.Numerics.Window;

@@ -148,6 +148,9 @@ federation.
 - **Async**: `async`/`await` with a `CancellationToken` through every long-running path.
 - **Comments**: XML doc comments on configuration classes and public types; inline comments say why,
   never what.
+- **Line endings**: every text file is UTF-8 with LF endings and no byte-order mark. The
+  `.gitattributes` (`* text=auto eol=lf`) turns a CRLF into LF when the file is committed, but nothing
+  strips a byte-order mark. If an editor or tool saves a file with one, strip it before you commit.
 
 ## This is a public repo
 

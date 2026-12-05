@@ -1,4 +1,4 @@
-﻿using IntercomServer.Utils.Audio;
+using IntercomServer.Utils.Audio;
 
 namespace IntercomTest;
 

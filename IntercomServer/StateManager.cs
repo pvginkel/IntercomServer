@@ -1,4 +1,4 @@
-﻿using IntercomServer.ChatGpt;
+using IntercomServer.ChatGpt;
 using IntercomServer.Utils;
 using MQTTnet;
 using Serilog;

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using IntercomServer;
 using IntercomServer.ChatGpt;
 using IntercomServer.Utils;
