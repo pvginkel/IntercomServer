@@ -21,6 +21,24 @@ on its command line, never in the environment. A projected secret reaches every 
 suite included, and under those names the suite's in-process server would log in to the prd broker
 and switch ChatGPT on.
 
+# A targeted test run takes `--filter "FullyQualifiedName~<Class>"`
+
+The whole suite, `kc project test`, runs over 400 tests in more than three minutes, past the Bash
+tool's two-minute default. To run a part of it, give VSTest a filter:
+
+```
+cexec dotnet dotnet test IntercomServer.Tests/IntercomServer.Tests.csproj --filter "FullyQualifiedName~DecodingTests"
+```
+
+`~` matches a substring of the test's full name, `IntercomServer.Tests.<Class>.<Method>`, and the
+terms combine with `&`, `|` and parentheses:
+`--filter "FullyQualifiedName~DecodingTests&(FullyQualifiedName~An_M4A|FullyQualifiedName~An_abandoned)"`
+runs those two theories' four cases in under half a minute, the build included.
+
+xUnit v3's own `-- --filter-class <Class>` does not work here. The suite runs under VSTest
+(`xunit.v3.mtp-off` with `xunit.runner.visualstudio`), which ignores it without a word and runs the
+whole suite.
+
 # A push to `main` is the production deploy
 
 A push to `main` runs Firmware/IntercomServer. It tests the server, builds the image and pins it
