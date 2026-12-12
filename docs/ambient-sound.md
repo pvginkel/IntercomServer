@@ -3,9 +3,10 @@
 The server plays ambient sound on any device that advertises an `audio_formats.out`, an
 intercom as much as a ToiletAutomation device: one track at a time on each, levelled, faded in,
 looped and faded out. Home Assistant starts and stops it through a switch the server publishes
-on each device's own page, and the device routes of the API do the same. The tracks are the ones the
-server keeps under `<DATA_DIR>/ambient`, in [`web-host.md`](web-host.md); a track set to
-Occasional is played once now and then instead, in [`occasional-sound.md`](occasional-sound.md).
+on each device's own page, and the device routes of the API do the same. The tracks are the
+active scheme's, of those the server keeps under `<DATA_DIR>/ambient`, in
+[`web-host.md`](web-host.md); a track set to Occasional is played once now and then instead, in
+[`occasional-sound.md`](occasional-sound.md).
 How the server finds a device, and the packets and counter every sound reaches it in, are in
 [`devices.md`](devices.md).
 
@@ -15,10 +16,12 @@ A device has one ambient playback at most, kept by its device id.
 
 - **The start** needs a device that is online and advertises an endpoint the server can parse
   and an `audio_formats.out` of mono 16-bit PCM at 8 to 192 kHz. A start that names a track
-  plays it, whatever its state. One that names none plays a track set to Ambient, picked at
-  random, skipping the track the device's latest playback played unless it is the only Ambient
-  one. The server remembers that track in memory alone, so a restart forgets it. The pick and
-  the open run under the track store's lock, so the track picked is the one played.
+  plays the active scheme's track of that name, whatever its state. One that names none plays a
+  track of the active scheme set to Ambient, picked at random, skipping the track the device's
+  latest playback played unless it is the only Ambient one. The server remembers that track in
+  memory alone, so a restart forgets it. The pick and the open run under the track store's lock,
+  so the track picked is the one played. Another scheme set active reaches a device at its next
+  start: a playback under way plays on.
 - **The decode.** One FFmpeg run decodes the whole track into memory, mixed down to mono and
   resampled to the device's rate at 16-bit, and measures it with FFmpeg's EBU R128 meter. The
   playback plays that copy, so a track renamed, set to another state or deleted meanwhile plays
@@ -144,9 +147,9 @@ produce, and `track` the ambient track it plays, null when it plays none.
 The errors, each a problem whose `detail` says which:
 
 - **400**: a start whose body is not a JSON object with an optional `track`.
-- **404**: no device has the id; no track has the name a start gives.
+- **404**: no device has the id; no track of the active scheme has the name a start gives.
 - **409**: a start the player refuses: a device that is offline, or advertises no endpoint or
-  format the server can send to; no track set to Ambient; a
+  format the server can send to; no track of the active scheme set to Ambient; a
   track FFmpeg cannot decode, the `detail` naming FFmpeg's error, or one that decodes to no
   audio; a start a stop abandoned.
 

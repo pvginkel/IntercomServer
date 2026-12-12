@@ -29,13 +29,13 @@ not own:
   (`AudioStreaming.cs`, and `OccasionalPlayer.cs` for the occasional sound), the ambient sound a
   prebuffer ahead (`AmbientPlayer.cs`).
   [`devices.md`](devices.md) has the details.
-- **HTTP**: the web host's routes, which the app and Jenkins call: `/api/ambient-tracks` and
-  `/api/app-releases` behind a Keycloak bearer token and a client role (`TrackEndpoints.cs`,
-  `AppReleaseEndpoints.cs`, `SignIn.cs`), and `/updates`, MyDownloadsServer's two-call update
-  contract, with none. Paths, form fields and their order, JSON shapes and status codes are shared
-  verbatim with them. [`web-host.md`](web-host.md) has the details. `/api/devices`
-  (`DeviceEndpoints.cs`), behind a token too, is called by the tests and by hand, and
-  [`ambient-sound.md`](ambient-sound.md) has it.
+- **HTTP**: the web host's routes, which the app and Jenkins call: `/api/schemes`, each scheme's
+  tracks under it, and `/api/app-releases` behind a Keycloak bearer token and a client role
+  (`SchemeEndpoints.cs`, `TrackEndpoints.cs`, `AppReleaseEndpoints.cs`, `SignIn.cs`), and
+  `/updates`, MyDownloadsServer's two-call update contract, with none. Paths, form fields and
+  their order, JSON shapes and status codes are shared verbatim with them.
+  [`web-host.md`](web-host.md) has the details. `/api/devices` (`DeviceEndpoints.cs`), behind a
+  token too, is called by the tests and by hand, and [`ambient-sound.md`](ambient-sound.md) has it.
 - **The deploy**: pvginkel/IntercomDeploy's chart sets the environment variables, prompt files and
   secret names production runs with. A setting the server has no default for, new or renamed,
   changes the chart in the same slice, or the pod crash-loops on the next roll:

@@ -55,7 +55,8 @@ applicationServices:
     summary: >-
       HTTP API on the server's web host: /api, every call behind a Keycloak
       bearer token and a client role of intercom-server (user keeps the ambient
-      tracks under /api/ambient-tracks and lists the devices and starts and
+      tracks in schemes under /api/schemes, sets the scheme the sounds play
+      from, and lists the devices and starts and
       stops their ambient sound under /api/devices, pipeline publishes app
       releases), and /updates?action=version|download, unauthenticated, the
       app's update channel.

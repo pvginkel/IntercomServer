@@ -3,10 +3,11 @@
 Now and then, inside a window of the day, the server plays a track set to Occasional, once, on a
 speaker drawn at random among the idle ones: one sound at a time for the whole house. A
 [trigger](#a-trigger) plays one now, on a speaker drawn or on a device it names. The tracks
-are the ones the server keeps under `<DATA_DIR>/ambient`, in [`web-host.md`](web-host.md), where
-a track is set to Occasional; with none set to Occasional, the player plays nothing. Nothing of
-it shows in Home Assistant or in `GET /api/devices`, whose `track` is the ambient sound's
-([`ambient-sound.md`](ambient-sound.md)): the server's log names each sound.
+are the active scheme's, of those the server keeps under `<DATA_DIR>/ambient`, in
+[`web-host.md`](web-host.md), where a track is set to Occasional; with none of the active
+scheme's set to Occasional, the player plays nothing. Nothing of it shows in Home Assistant or
+in `GET /api/devices`, whose `track` is the ambient sound's ([`ambient-sound.md`](ambient-sound.md)):
+the server's log names each sound.
 
 ## A moment
 
@@ -19,12 +20,14 @@ it shows in Home Assistant or in `GET /api/devices`, whose `track` is the ambien
   [Settings](#settings)). The window lies within one day, and bounds when a sound starts: one
   started before its end plays on past it. A moment outside it does nothing and logs nothing,
   unless a trigger met it.
-- **The track** is the next of the round. A round is the Occasional tracks not yet played in it,
-  read from the store at each moment, so a track set to Occasional mid-round joins it and one set
-  to another state leaves it. The pick is at random among them, and runs with the open of the
-  track's file under the track store's lock, so the track picked is the one played. Once every
-  one has played, a new round starts, whose first is not the last one played unless it is the
-  only Occasional track. The round is kept in memory alone, so a restart starts a new one.
+- **The track** is the next of the round. A round is the active scheme's Occasional tracks not
+  yet played in it, read from the store at each moment, so a track set to Occasional mid-round
+  joins it and one set to another state leaves it. The pick is at random among them, and runs
+  with the open of the track's file under the track store's lock, so the track picked is the one
+  played. Once every one has played, a new round starts, whose first is not the last one played
+  unless it is the only Occasional track. A round is of one scheme: once another is set active,
+  the next pick starts a new round of it, its first any of its Occasional tracks. The round is
+  kept in memory alone, so a restart starts a new one.
 - **The speaker** is drawn at random among the idle speakers. A speaker is a device the server
   knows under `DEVICES_TOPIC_PREFIXES` ([`devices.md`](devices.md)), whatever its
   `capabilities` and an intercom that is not `enabled` among them, that is online, advertises
@@ -60,8 +63,8 @@ with the payload `true`:
   audio_formats.out the server can send` or `is busy`.
 - **One at a time.** A trigger while a moment is under way, from the end of its wait until its
   sound has ended, plays nothing and is not kept for later: it logs `A moment of the occasional
-  sound is under way, so the trigger plays nothing`. One with no track set to Occasional logs
-  `No track is set to Occasional, so the trigger plays no occasional sound`.
+  sound is under way, so the trigger plays nothing`. One with no track of the active scheme set
+  to Occasional logs `No track is set to Occasional, so the trigger plays no occasional sound`.
 - **The log.** Each trigger logs, as it comes, `Received a trigger of the occasional sound`, and
   `on device <device_id>` after it when it names one.
 - **Ignored.** A retained trigger would play again each time the server subscribes, so it is

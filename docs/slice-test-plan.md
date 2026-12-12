@@ -230,16 +230,18 @@ A healthy start reads, within about ten seconds of the container starting:
    decode stops here, naming the cause;
 3. `Found ffprobe <version>; the ambient tracks are in /data/ambient`, the proof that the image
    carries ffprobe: a server whose ffprobe is missing stops here, naming the cause;
-4. `ChatGPT enabled; devices will stream audio to <AUDIO_HOST>:5004`;
-5. `Received state for device 0x…` and `Received configuration for device 0x…`, one for each device:
+4. `The ambient scheme <name> is active: enabled/ holds <n> files, occasional/ <n> and disabled/
+   <n>`, the scheme the ambient and the occasional sound play from ([`web-host.md`](web-host.md));
+5. `ChatGPT enabled; devices will stream audio to <AUDIO_HOST>:5004`;
+6. `Received state for device 0x…` and `Received configuration for device 0x…`, one for each device:
    the broker's retained messages, and the only proof of the MQTT connection, which succeeds
    silently. Each configuration line ends with what decides the device's calls and doorbell:
    `capabilities ["intercom","pa"]`, the list it publishes, or `…, which publishes no
    capabilities, so its microphone decides its calls and the doorbell`. The filter cuts each line
    at 110 characters, before that end: drop its `[:110]` to read it;
-6. `Registered <N> MCP tool(s) across 6 server(s)`, `<N>` varying with the MCP servers.
+7. `Registered <N> MCP tool(s) across 6 server(s)`, `<N>` varying with the MCP servers.
 
-A failure is any of: a line of the six missing; `Initial MQTT connection failed`; `MQTT connection
+A failure is any of: a line of the seven missing; `Initial MQTT connection failed`; `MQTT connection
 lost` with no later `Reconnected to the MQTT server`; an `[ERR]` or `[WRN]` line not named as noise
 below; a container not ready or restarted.
 
