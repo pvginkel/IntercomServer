@@ -242,6 +242,12 @@ internal sealed class TrackStore(DataConfiguration data, TrackConfiguration conf
         }
     }
 
+    /// <summary>The scheme named <paramref name="name"/>, ignoring case, or null with none.</summary>
+    public async Task<Scheme?> FindSchemeAsync(string name, CancellationToken cancellationToken) =>
+        (await ListSchemesAsync(cancellationToken)).FirstOrDefault(scheme =>
+            string.Equals(scheme.Name, name, StringComparison.OrdinalIgnoreCase)
+        );
+
     /// <summary>Makes the scheme <paramref name="name"/>, empty and not active.</summary>
     public async Task<SchemeResult> MakeSchemeAsync(string name, CancellationToken cancellationToken)
     {

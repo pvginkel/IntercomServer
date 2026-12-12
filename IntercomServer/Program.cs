@@ -154,6 +154,7 @@ internal partial class Program
                                     // Every /api route takes a bearer token; a route asks for its role on top.
                                     var api = endpoints.MapGroup("/api").RequireAuthorization();
                                     endpoints.MapAppReleaseEndpoints(api);
+                                    api.MapSchemeEndpoints();
                                     api.MapTrackEndpoints();
                                     api.MapDeviceEndpoints();
                                 })

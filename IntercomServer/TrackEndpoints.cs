@@ -25,15 +25,14 @@ internal sealed record TrackAnswer(string Name, string State, double Duration)
 internal sealed record TrackChange(string? Name, string? State);
 
 /// <summary>
-/// The ambient tracks of <see cref="TrackStore"/>'s active scheme, under <c>/api/ambient-tracks</c>,
-/// for the client role <see cref="Roles.User"/>. A track is named in the path by its name, URL-encoded,
-/// and answered as a <see cref="TrackAnswer"/>. What the store refuses answers
-/// <c>application/problem+json</c> whose <c>detail</c> is the store's sentence.
+/// The ambient tracks of each of <see cref="TrackStore"/>'s schemes, under
+/// <c>/api/schemes/{scheme}/tracks</c>, for the client role <see cref="Roles.User"/>, each route
+/// acting within the scheme its path names. A scheme and a track are named in the path by their
+/// names, URL-encoded, and a track is answered as a <see cref="TrackAnswer"/>. What the store
+/// refuses answers <c>application/problem+json</c> whose <c>detail</c> is the store's sentence.
 /// </summary>
 internal static class TrackEndpoints
 {
-    private const string TracksPath = "/ambient-tracks";
-
     private const string UploadShape = "An upload is a multipart form of name, then file.";
 
     private const string ChangeShape = "A change is a JSON object of name, state or both.";
@@ -56,11 +55,10 @@ internal static class TrackEndpoints
 
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
-    private static readonly TrackResult NoneActive = TrackResult.Refused(TrackRefusal.NotFound, "No scheme is active.");
-
     public static void MapTrackEndpoints(this IEndpointRouteBuilder api)
     {
-        var tracks = api.MapGroup(TracksPath).RequireAuthorization(policy => policy.RequireRole(Roles.User));
+        var tracks = api.MapGroup($"{SchemeEndpoints.SchemesPath}/{{scheme}}/tracks")
+            .RequireAuthorization(policy => policy.RequireRole(Roles.User));
 
         tracks.MapGet("/", ListAsync);
         // No request limit: the route reads a bounded part of an upload, its file no further than
@@ -72,14 +70,15 @@ internal static class TrackEndpoints
         tracks.MapGet("/{name}/audio", AudioAsync);
     }
 
-    private static async Task<IResult> ListAsync(TrackStore tracks, CancellationToken cancellationToken) =>
-        await ActiveAsync(tracks, cancellationToken) is { } scheme && await tracks.ListAsync(scheme, cancellationToken) is { } list
+    private static async Task<IResult> ListAsync(string scheme, TrackStore tracks, CancellationToken cancellationToken) =>
+        await tracks.ListAsync(scheme, cancellationToken) is { } list
             ? Results.Ok(list.Select(TrackAnswer.Of).ToList())
-            : Refused(NoneActive);
+            : Refused(TrackStore.NoScheme(scheme));
 
     // The form is read as it arrives, so the file streams into the store, which stops reading it
     // once it holds more than the limit.
     private static async Task<IResult> UploadAsync(
+        string scheme,
         HttpRequest request,
         TrackStore tracks,
         CancellationToken cancellationToken
@@ -88,8 +87,10 @@ internal static class TrackEndpoints
         if (Boundary(request) is not { } boundary)
             return BadRequest(UploadShape);
 
-        if (await ActiveAsync(tracks, cancellationToken) is not { } scheme)
-            return Refused(NoneActive);
+        // Before the form is read, so an upload into no scheme is refused with its file neither
+        // staged nor probed; the store looks again as the upload lands.
+        if (await tracks.FindSchemeAsync(scheme, cancellationToken) is not { } found)
+            return Refused(TrackStore.NoScheme(scheme));
 
         var form = new MultipartReader(boundary, request.Body);
 
@@ -106,11 +107,15 @@ internal static class TrackEndpoints
 
         var result = await tracks.UploadAsync(scheme, name, fileSection.Body, cancellationToken);
         return result.Track is { } track
-            ? Results.Created($"/api{TracksPath}/{Uri.EscapeDataString(track.Name)}", TrackAnswer.Of(track))
+            ? Results.Created(
+                $"{SchemeEndpoints.SchemePath(found.Name)}/tracks/{Uri.EscapeDataString(track.Name)}",
+                TrackAnswer.Of(track)
+            )
             : Refused(result);
     }
 
     private static async Task<IResult> UpdateAsync(
+        string scheme,
         string name,
         HttpRequest request,
         TrackStore tracks,
@@ -141,29 +146,34 @@ internal static class TrackEndpoints
             state = known;
         }
 
-        if (await ActiveAsync(tracks, cancellationToken) is not { } scheme)
-            return Refused(NoneActive);
-
         var result = await tracks.UpdateAsync(scheme, name, change.Name, state, cancellationToken);
         return result.Track is { } track ? Results.Ok(TrackAnswer.Of(track)) : Refused(result);
     }
 
-    private static async Task<IResult> DeleteAsync(string name, TrackStore tracks, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteAsync(
+        string scheme,
+        string name,
+        TrackStore tracks,
+        CancellationToken cancellationToken
+    )
     {
-        if (await ActiveAsync(tracks, cancellationToken) is not { } scheme)
-            return Refused(NoneActive);
-
         var result = await tracks.DeleteAsync(scheme, name, cancellationToken);
         return result.Track != null ? Results.NoContent() : Refused(result);
     }
 
-    private static async Task<IResult> AudioAsync(string name, TrackStore tracks, CancellationToken cancellationToken)
+    private static async Task<IResult> AudioAsync(
+        string scheme,
+        string name,
+        TrackStore tracks,
+        CancellationToken cancellationToken
+    )
     {
-        if (await ActiveAsync(tracks, cancellationToken) is not { } scheme)
-            return Refused(NoneActive);
-
         if (await tracks.OpenAsync(scheme, name, cancellationToken) is not { } opened)
-            return Refused(TrackStore.NotFound(name));
+            return Refused(
+                await tracks.FindSchemeAsync(scheme, cancellationToken) == null
+                    ? TrackStore.NoScheme(scheme)
+                    : TrackStore.NotFound(name)
+            );
 
         return Results.File(
             opened.Audio,
@@ -173,10 +183,6 @@ internal static class TrackEndpoints
             enableRangeProcessing: true
         );
     }
-
-    // The name of the scheme the routes act on, the active one, or null with none active.
-    private static async Task<string?> ActiveAsync(TrackStore tracks, CancellationToken cancellationToken) =>
-        (await tracks.ListSchemesAsync(cancellationToken)).SingleOrDefault(scheme => scheme.Active)?.Name;
 
     // The boundary of a multipart/form-data body; null for any other body.
     private static string? Boundary(HttpRequest request) =>

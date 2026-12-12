@@ -65,13 +65,6 @@ internal static class Tracks
         Assert.True(result.Scheme != null, $"The scheme '{name}' was refused: {result.Detail}");
     }
 
-    /// <summary>Sets the scheme <paramref name="name"/> active, asserting it was set.</summary>
-    public static async Task SetActiveAsync(this ServerHarness harness, string name)
-    {
-        var result = await harness.TrackStore().UpdateSchemeAsync(name, null, true, TestContext.Current.CancellationToken);
-        Assert.Equal(new Scheme(name, true), result.Scheme);
-    }
-
     /// <summary>The tracks of <paramref name="scheme"/>, asserting there is such a scheme.</summary>
     public static async Task<IReadOnlyList<Track>> TracksAsync(
         this ServerHarness harness,

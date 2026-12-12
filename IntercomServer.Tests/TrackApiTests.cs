@@ -9,12 +9,13 @@ using IntercomServer.Tests.Harness;
 namespace IntercomServer.Tests;
 
 /// <summary>
-/// The track API, under <c>/api/ambient-tracks</c>, as the app calls it with a token holding the
-/// client role <c>user</c>: the list, the upload, a change, the delete and the audio, over the
-/// track store's real files and the real ffprobe. A track is answered as an object of
-/// <c>name</c>, <c>state</c>, one of <c>ambient</c>, <c>occasional</c> and <c>disabled</c>, and
-/// <c>duration</c> in seconds; what the store refuses answers a problem whose <c>detail</c> says
-/// why: 400, 404, 409 or 413.
+/// The track API, under <c>/api/schemes/{scheme}/tracks</c>, as the app calls it with a token
+/// holding the client role <c>user</c>: the list, the upload, a change, the delete and the audio
+/// of the scheme Default's tracks, over the track store's real files and the real ffprobe. A track
+/// is answered as an object of <c>name</c>, <c>state</c>, one of <c>ambient</c>,
+/// <c>occasional</c> and <c>disabled</c>, and <c>duration</c> in seconds; what the store refuses
+/// answers a problem whose <c>detail</c> says why: 400, 404, 409 or 413. The routes acting within
+/// each scheme are <see cref="SchemeApiTests"/>'.
 /// </summary>
 public sealed class TrackApiTests
 {
@@ -111,7 +112,7 @@ public sealed class TrackApiTests
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("/api/ambient-tracks/Rain%20on%20the%20skylight", response.Headers.Location?.OriginalString);
+        Assert.Equal("/api/schemes/Default/tracks/Rain%20on%20the%20skylight", response.Headers.Location?.OriginalString);
         var (name, state, duration) = TrackApi.ReadTrack(await response.Content.ReadFromJsonAsync<JsonNode>(Cancellation));
         Assert.Equal("Rain on the skylight", name);
         Assert.Equal("ambient", state);
@@ -211,7 +212,7 @@ public sealed class TrackApiTests
         var answers = new Dictionary<string, (HttpStatusCode, string?)>();
         foreach (var (kind, form) in forms)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/ambient-tracks") { Content = form };
+            using var request = new HttpRequestMessage(HttpMethod.Post, TrackApi.TracksPath()) { Content = form };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var response = await harness.SendAsync(request);
             answers[kind] = (response.StatusCode, await TrackApi.ReadProblemDetailAsync(response));
@@ -581,7 +582,7 @@ public sealed class TrackApiTests
 
         Assert.Equal(HttpStatusCode.Created, uploaded.StatusCode);
         Assert.Equal(
-            "/api/ambient-tracks/Rain%20%232%20%2B%2050%25%20%E2%80%94%20%C3%A9%C3%A9n",
+            "/api/schemes/Default/tracks/Rain%20%232%20%2B%2050%25%20%E2%80%94%20%C3%A9%C3%A9n",
             uploaded.Headers.Location?.OriginalString
         );
         Assert.Equal(recording, await audio.Content.ReadAsByteArrayAsync(Cancellation));
