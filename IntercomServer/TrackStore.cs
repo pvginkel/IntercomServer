@@ -118,7 +118,9 @@ internal sealed class TrackStore(DataConfiguration data, TrackConfiguration conf
     /// <summary>The most characters a track's or a scheme's name holds.</summary>
     public const int MaxNameLength = 80;
 
-    /// <summary>The scheme today's tracks move into, and the one a volume with none gets.</summary>
+    /// <summary>
+    /// The scheme the tracks from before schemes move into, and the one a volume with none gets.
+    /// </summary>
     public const string DefaultScheme = "Default";
 
     private static readonly ILogger Logger = Log.ForContext<TrackStore>();
@@ -158,10 +160,10 @@ internal sealed class TrackStore(DataConfiguration data, TrackConfiguration conf
 
     /// <summary>
     /// Stops the start on an ffprobe that is missing: nothing else in a start runs it, so the server
-    /// would otherwise read as healthy until the first upload. Moves today's tracks, the three state
-    /// folders directly under <c>ambient/</c>, into the scheme <see cref="DefaultScheme"/>, and makes
-    /// it active where <c>active.json</c> is missing, or where no scheme is left. Deletes the uploads
-    /// an earlier process left unfinished.
+    /// would otherwise read as healthy until the first upload. Moves the tracks from before schemes,
+    /// in the three state folders directly under <c>ambient/</c>, into the scheme
+    /// <see cref="DefaultScheme"/>, and makes it active where <c>active.json</c> is missing, or where
+    /// no scheme is left. Deletes the uploads an earlier process left unfinished.
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -586,12 +588,12 @@ internal sealed class TrackStore(DataConfiguration data, TrackConfiguration conf
     public static TrackResult NoScheme(string scheme) =>
         TrackResult.Refused(TrackRefusal.NotFound, $"There is no scheme named '{scheme}'.");
 
-    // Under the lock: moves every file and folder of today's state folders, directly under
-    // ambient/, into the same state's folder of the scheme Default, made when there is something
-    // to move and no scheme has its name. It renames, so a file keeps its bytes, its name and its
-    // state, and it never overwrites: a file whose name, ignoring case and extension, Default held
-    // before stays where it is. A folder left empty goes, so a start that stopped part-way, and one
-    // after a rollback to the image that kept them, finish what they find.
+    // Under the lock: moves every file and folder of the state folders from before schemes,
+    // directly under ambient/, into the same state's folder of the scheme Default, made when there
+    // is something to move and no scheme has its name. It renames, so a file keeps its bytes, its
+    // name and its state, and it never overwrites: a file whose name, ignoring case and extension,
+    // Default held before stays where it is. A folder left empty goes, so a start that stopped
+    // part-way, and one after a rollback to the image that kept them, finish what they find.
     private void MoveTodaysTracks()
     {
         var todays = Enum.GetValues<TrackState>()

@@ -3,15 +3,15 @@ using IntercomServer.Tests.Harness;
 namespace IntercomServer.Tests;
 
 /// <summary>
-/// The move of today's tracks, a folder per state directly under <c>&lt;DATA_DIR&gt;/ambient</c>,
-/// into the scheme Default, at the server's start: every file and folder in them is renamed into
-/// the same state's folder of Default, keeping its bytes and its name, the files that are no track
-/// among them, and Default is active where the volume holds no record of the active scheme. It
-/// never overwrites: a file whose name Default already holds stays where it is, logged. It
-/// finishes a move that stopped part-way, and one after a rollback to the image that kept those
-/// folders, which leaves the scheme active before it active. No scheme's folder is taken for
-/// today's layout. The start logs what the move took, and at every start which scheme is active
-/// and what its folders hold.
+/// The move of the tracks from before schemes, a folder per state directly under
+/// <c>&lt;DATA_DIR&gt;/ambient</c>, into the scheme Default, at the server's start: every file and
+/// folder in them is renamed into the same state's folder of Default, keeping its bytes and its
+/// name, the files that are no track among them, and Default is active where the volume holds no
+/// record of the active scheme. It never overwrites: a file whose name Default already holds stays
+/// where it is, logged. It finishes a move that stopped part-way, and one after a rollback to the
+/// image that kept those folders, which leaves the scheme active before it active. No scheme's
+/// folder is taken for that layout. The start logs what the move took, and at every start which
+/// scheme is active and what its folders hold.
 /// </summary>
 public sealed class SchemeMoveTests
 {
@@ -190,8 +190,8 @@ public sealed class SchemeMoveTests
         await first.SetActiveAsync("Christmas");
         await first.StopServerAsync();
 
-        // Today's image ran on the volume: it made its folders afresh, took two uploads, and wrote
-        // settings.json whole from the occasional loudness alone.
+        // The image from before schemes ran on the volume: it made its folders afresh, took two
+        // uploads, and wrote settings.json whole from the occasional loudness alone.
         var ambient = first.AmbientDirectory();
         foreach (var folder in new[] { "enabled", "occasional", "disabled", ".incoming" })
             Directory.CreateDirectory(Path.Combine(ambient, folder));

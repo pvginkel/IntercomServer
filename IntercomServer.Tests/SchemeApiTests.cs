@@ -11,7 +11,8 @@ namespace IntercomServer.Tests;
 /// role <c>user</c>: the list, a new scheme, a rename, a set active and the delete, and the track
 /// routes under each scheme, each acting within the scheme its path names. A scheme is answered as
 /// an object of <c>name</c> and <c>active</c>; what the store refuses answers a problem whose
-/// <c>detail</c> says why: 400, 404 or 409. Today's <c>/api/ambient-tracks</c> is gone.
+/// <c>detail</c> says why: 400, 404 or 409. The routes from before schemes, under
+/// <c>/api/ambient-tracks</c>, are gone.
 /// </summary>
 public sealed class SchemeApiTests
 {
