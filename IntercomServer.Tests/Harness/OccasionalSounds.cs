@@ -108,11 +108,8 @@ internal static class OccasionalSounds
     }
 
     /// <summary>Sets the track <paramref name="name"/> to Occasional.</summary>
-    public static async Task SetOccasionalAsync(this ServerHarness harness, string name)
-    {
-        var result = await harness.TrackStore().UpdateAsync(name, null, TrackState.Occasional, TestContext.Current.CancellationToken);
-        Assert.NotNull(result.Track);
-    }
+    public static Task SetOccasionalAsync(this ServerHarness harness, string name) =>
+        harness.SetStateAsync(name, TrackState.Occasional);
 
     /// <summary>
     /// Uploads a track of white noise <paramref name="length"/> long for each of

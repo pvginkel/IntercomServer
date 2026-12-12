@@ -78,7 +78,7 @@ public sealed class OccasionalPlayerTests
         await harness.UploadAsync("Rain", await Tracks.WhiteNoiseAsync("wav", TimeSpan.FromSeconds(0.5)));
         var snow = await Tracks.WhiteNoiseAsync("wav", TimeSpan.FromSeconds(0.5), seed: 2);
         await harness.UploadAsync("Snow", snow);
-        Assert.NotNull((await harness.TrackStore().UpdateAsync("Snow", null, TrackState.Disabled, Cancellation)).Track);
+        await harness.SetStateAsync("Snow", TrackState.Disabled);
 
         // Three moments with an Ambient track and a Disabled one.
         await Task.Delay(TimeSpan.FromSeconds(3.5), Cancellation);
@@ -341,7 +341,7 @@ public sealed class OccasionalPlayerTests
         var first = OccasionalSounds.Which([await intercom.NextPacketAsync()], tracks);
         await harness.SetOccasionalAsync("C");
         var due = first == "A" ? "B" : "A";
-        Assert.NotNull((await harness.TrackStore().UpdateAsync(due, null, TrackState.Disabled, Cancellation)).Track);
+        await harness.SetStateAsync(due, TrackState.Disabled);
         await AmbientAudio.RestAsync(intercom);
 
         var second = OccasionalSounds.Which(await OccasionalSounds.NextSoundAsync(intercom), tracks);

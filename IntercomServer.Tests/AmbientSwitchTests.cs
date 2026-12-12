@@ -337,7 +337,7 @@ public sealed class AmbientSwitchTests
         const string deviceId = "0x0b0001";
         await harness.UploadAsync("Rain", await Tracks.WhiteNoiseAsync("wav", TrackLength, seed: 1));
         await harness.UploadAsync("Snow", await Tracks.WhiteNoiseAsync("wav", TrackLength, seed: 2));
-        await harness.TrackStore().UpdateAsync("Snow", null, TrackState.Disabled, Cancellation);
+        await harness.SetStateAsync("Snow", TrackState.Disabled);
         // Retained while the server knows no such device, so the ON it hears now starts nothing.
         await harness.SwitchAsync(deviceId, "ON", retain: true);
         var toilet = await harness.AddToiletAsync(deviceId);

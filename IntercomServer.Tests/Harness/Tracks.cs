@@ -9,7 +9,9 @@ namespace IntercomServer.Tests.Harness;
 
 /// <summary>
 /// The ambient tracks, driven through the server's <see cref="IntercomServer.TrackStore"/>, and
-/// the files the real FFmpeg makes to upload.
+/// the files the real FFmpeg makes to upload. Where a test names no scheme, the tracks are those
+/// of <see cref="IntercomServer.TrackStore.DefaultScheme"/>, the active scheme of a server started
+/// on an empty data volume.
 /// </summary>
 internal static class Tracks
 {
@@ -22,20 +24,71 @@ internal static class Tracks
     public static string AmbientDirectory(this ServerHarness harness) =>
         Path.Combine(harness.DataDirectory, "ambient");
 
-    /// <summary>The names of the files in <paramref name="folder"/> of <see cref="AmbientDirectory"/>, sorted.</summary>
-    public static string[] AmbientFiles(this ServerHarness harness, string folder) =>
-        Directory
-            .GetFiles(Path.Combine(harness.AmbientDirectory(), folder))
-            .Select(path => Path.GetFileName(path))
-            .Order(StringComparer.Ordinal)
-            .ToArray();
+    /// <summary>The folder of the scheme <paramref name="scheme"/>, <c>&lt;DATA_DIR&gt;/ambient/schemes/&lt;scheme&gt;</c>.</summary>
+    public static string SchemeDirectory(this ServerHarness harness, string scheme = IntercomServer.TrackStore.DefaultScheme) =>
+        Path.Combine(harness.AmbientDirectory(), "schemes", scheme);
 
-    /// <summary>Uploads <paramref name="content"/> as the track <paramref name="name"/>.</summary>
-    public static Task<TrackResult> UploadAsync(this ServerHarness harness, string name, byte[] content) =>
-        harness.UploadAsync(name, new MemoryStream(content));
+    /// <summary>The names of the files in <paramref name="folder"/> of <see cref="SchemeDirectory"/>, sorted.</summary>
+    public static string[] AmbientFiles(
+        this ServerHarness harness,
+        string folder,
+        string scheme = IntercomServer.TrackStore.DefaultScheme
+    ) => FileNames(Path.Combine(harness.SchemeDirectory(scheme), folder));
 
-    public static Task<TrackResult> UploadAsync(this ServerHarness harness, string name, Stream content) =>
-        harness.TrackStore().UploadAsync(name, content, TestContext.Current.CancellationToken);
+    /// <summary>The names of the uploads in progress, the files of <c>.incoming</c>, sorted.</summary>
+    public static string[] IncomingFiles(this ServerHarness harness) =>
+        FileNames(Path.Combine(harness.AmbientDirectory(), ".incoming"));
+
+    /// <summary>Uploads <paramref name="content"/> as the track <paramref name="name"/> of <paramref name="scheme"/>.</summary>
+    public static Task<TrackResult> UploadAsync(
+        this ServerHarness harness,
+        string name,
+        byte[] content,
+        string scheme = IntercomServer.TrackStore.DefaultScheme
+    ) => harness.UploadAsync(name, new MemoryStream(content), scheme);
+
+    public static Task<TrackResult> UploadAsync(
+        this ServerHarness harness,
+        string name,
+        Stream content,
+        string scheme = IntercomServer.TrackStore.DefaultScheme
+    ) => harness.TrackStore().UploadAsync(scheme, name, content, TestContext.Current.CancellationToken);
+
+    /// <summary>The schemes, sorted by name, ignoring case.</summary>
+    public static Task<IReadOnlyList<Scheme>> SchemesAsync(this ServerHarness harness) =>
+        harness.TrackStore().ListSchemesAsync(TestContext.Current.CancellationToken);
+
+    /// <summary>Makes the scheme <paramref name="name"/>, asserting it was made.</summary>
+    public static async Task MakeSchemeAsync(this ServerHarness harness, string name)
+    {
+        var result = await harness.TrackStore().MakeSchemeAsync(name, TestContext.Current.CancellationToken);
+        Assert.True(result.Scheme != null, $"The scheme '{name}' was refused: {result.Detail}");
+    }
+
+    /// <summary>Sets the scheme <paramref name="name"/> active, asserting it was set.</summary>
+    public static async Task SetActiveAsync(this ServerHarness harness, string name)
+    {
+        var result = await harness.TrackStore().UpdateSchemeAsync(name, null, true, TestContext.Current.CancellationToken);
+        Assert.Equal(new Scheme(name, true), result.Scheme);
+    }
+
+    /// <summary>The tracks of <paramref name="scheme"/>, asserting there is such a scheme.</summary>
+    public static async Task<IReadOnlyList<Track>> TracksAsync(
+        this ServerHarness harness,
+        string scheme = IntercomServer.TrackStore.DefaultScheme
+    ) => Assert.IsAssignableFrom<IReadOnlyList<Track>>(await harness.TrackStore().ListAsync(scheme, TestContext.Current.CancellationToken));
+
+    /// <summary>Sets the track <paramref name="name"/> of <paramref name="scheme"/> to <paramref name="state"/>.</summary>
+    public static async Task SetStateAsync(
+        this ServerHarness harness,
+        string name,
+        TrackState state,
+        string scheme = IntercomServer.TrackStore.DefaultScheme
+    )
+    {
+        var result = await harness.TrackStore().UpdateAsync(scheme, name, null, state, TestContext.Current.CancellationToken);
+        Assert.NotNull(result.Track);
+    }
 
     /// <summary>
     /// A recording FFmpeg makes: a 440 Hz tone lasting <paramref name="length"/>, in the format
@@ -176,6 +229,9 @@ internal static class Tracks
         new Random(0).NextBytes(noise);
         return noise;
     }
+
+    private static string[] FileNames(string folder) =>
+        Directory.GetFiles(folder).Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal).ToArray();
 
     // One FFmpeg run serves every test that asks for the same file.
     private static Task<byte[]> MadeAsync(string extension, params string[] arguments) =>

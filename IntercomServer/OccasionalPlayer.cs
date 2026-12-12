@@ -11,13 +11,15 @@ namespace IntercomServer;
 /// Plays an Occasional track now and then, once, on a speaker drawn at random among the idle
 /// ones: one sound at a time for the whole house. It waits a time drawn between the shortest and
 /// the longest wait, then meets a moment, and draws the next wait once that moment is over. At a
-/// moment inside the window, with an Occasional track, it plays the next track of its round on an
-/// idle speaker, and skips the moment when no speaker is idle. A <see cref="Trigger"/> cuts the
-/// wait short and meets a moment now, whatever the window, on a speaker drawn or on the device it
-/// names, excluded or not; one that comes while a moment is under way plays nothing. A round is
-/// the Occasional tracks not yet played in it, read from the store at each moment; once every one
-/// has played, a new round starts, whose first is not the last one played unless it is the only
-/// one. The round is held in memory only. A speaker is a device the server knows, online,
+/// moment inside the window, with an Occasional track in the active scheme, it plays the next
+/// track of its round on an idle speaker, and skips the moment when no speaker is idle. A
+/// <see cref="Trigger"/> cuts the wait short and meets a moment now, whatever the window, on a
+/// speaker drawn or on the device it names, excluded or not; one that comes while a moment is
+/// under way plays nothing. A round is the active scheme's Occasional tracks not yet played in it,
+/// read from the store at each moment; once every one has played, a new round starts, whose first
+/// is not the last one played unless it is the only one. A round is of one scheme: another set
+/// active, the next moment starts a new round of it. The round is held in memory only. A speaker
+/// is a device the server knows, online,
 /// advertising an endpoint and a format the server can send, and not excluded; it is idle with no
 /// ambient playback, no sound <see cref="AudioSender.Interrupt"/> marked, no ChatGPT conversation,
 /// and not calling, ringing or in a call. The sound is the track decoded into the speaker's format,
@@ -56,12 +58,16 @@ internal sealed class OccasionalPlayer(
     private TaskCompletionSource<Request>? _trigger;
 
     // Read and written only by the moments, one after another: the names played in this round,
-    // ignoring case, as a name is unique in the store; and the last one played.
+    // ignoring case, as a name is unique in its scheme; and the last one played.
     private readonly HashSet<string> _played = new(StringComparer.OrdinalIgnoreCase);
     private string? _lastPlayed;
 
+    // Under the store's lock: whether another scheme has been set active since the last pick.
+    private bool _schemeChanged;
+
     Task IHostedService.StartAsync(CancellationToken cancellationToken)
     {
+        tracks.ActiveSchemeChanged += (_, _) => _schemeChanged = true;
         ambient.Starting += (_, e) =>
         {
             lock (_syncRoot)
@@ -163,7 +169,7 @@ internal sealed class OccasionalPlayer(
         if (trigger == null && !configuration.WindowHolds(TimeOnly.FromDateTime(DateTime.Now)))
             return;
 
-        if (await tracks.OpenAsync(Pick, stopping) is not var (track, audio))
+        if (await tracks.OpenActiveAsync(Pick, stopping) is not var (track, audio))
         {
             if (trigger != null)
                 Logger.Information("No track is set to Occasional, so the trigger plays no occasional sound");
@@ -238,11 +244,19 @@ internal sealed class OccasionalPlayer(
         Logger.Information("Ended occasional track {Track} on device {Device}", track.Name, speaker.Device.DeviceId);
     }
 
-    // Under the store's lock: an Occasional track at random among those the round has not played,
-    // after a new round's start once it has played them all; a new round's first is not the last
-    // one played unless it is the only Occasional track.
+    // Under the store's lock: an Occasional track of the active scheme at random among those the
+    // round has not played, after a new round's start once it has played them all, or once another
+    // scheme is active; a new round's first is not the last one played unless it is the only
+    // Occasional track.
     private Track? Pick(IReadOnlyList<Track> all)
     {
+        if (_schemeChanged)
+        {
+            _schemeChanged = false;
+            _played.Clear();
+            _lastPlayed = null;
+        }
+
         var occasional = all.Where(track => track.State == TrackState.Occasional).ToList();
         var due = occasional.Where(track => !_played.Contains(track.Name)).ToList();
         if (due.Count == 0)

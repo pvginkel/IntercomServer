@@ -66,7 +66,7 @@ public sealed class TrackApiTests
         );
         Assert.Equal(["Rain.m4a"], harness.AmbientFiles("enabled"));
         Assert.Empty(harness.AmbientFiles("disabled"));
-        Assert.Empty(harness.AmbientFiles(".incoming"));
+        Assert.Empty(harness.IncomingFiles());
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class TrackApiTests
         Assert.Equal(
             recording,
             await File.ReadAllBytesAsync(
-                Path.Combine(harness.AmbientDirectory(), "enabled", "Rain on the skylight.m4a"),
+                Path.Combine(harness.SchemeDirectory(), "enabled", "Rain on the skylight.m4a"),
                 Cancellation
             )
         );
@@ -174,7 +174,7 @@ public sealed class TrackApiTests
         );
         Assert.Equal(HttpStatusCode.Created, taken.StatusCode);
         Assert.Equal([$"{longest}.m4a"], harness.AmbientFiles("enabled"));
-        Assert.Empty(harness.AmbientFiles(".incoming"));
+        Assert.Empty(harness.IncomingFiles());
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class TrackApiTests
             answers
         );
         Assert.Empty(harness.AmbientFiles("enabled"));
-        Assert.Empty(harness.AmbientFiles(".incoming"));
+        Assert.Empty(harness.IncomingFiles());
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class TrackApiTests
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
         Assert.Equal("A track lasts at most 2 s, and this one lasts 3 s.", await TrackApi.ReadProblemDetailAsync(response));
         Assert.Empty(harness.AmbientFiles("enabled"));
-        Assert.Empty(harness.AmbientFiles(".incoming"));
+        Assert.Empty(harness.IncomingFiles());
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public sealed class TrackApiTests
                 await TrackApi.ReadProblemDetailAsync(response)
             );
             Assert.Empty(smaller.AmbientFiles("enabled"));
-            Assert.Empty(smaller.AmbientFiles(".incoming"));
+            Assert.Empty(smaller.IncomingFiles());
         }
     }
 
@@ -346,7 +346,7 @@ public sealed class TrackApiTests
             await TrackApi.ReadProblemDetailAsync(response)
         );
         Assert.Empty(harness.AmbientFiles("enabled"));
-        Assert.Empty(harness.AmbientFiles(".incoming"));
+        Assert.Empty(harness.IncomingFiles());
     }
 
     [Fact]
@@ -365,7 +365,7 @@ public sealed class TrackApiTests
             await TrackApi.ReadProblemDetailAsync(response)
         );
         Assert.Empty(harness.AmbientFiles("enabled"));
-        Assert.Empty(harness.AmbientFiles(".incoming"));
+        Assert.Empty(harness.IncomingFiles());
     }
 
     [Fact]

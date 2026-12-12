@@ -130,8 +130,9 @@ internal sealed class AmbientPlayer(
     }
 
     /// <summary>
-    /// Starts ambient sound on <paramref name="device"/>: the track named
-    /// <paramref name="track"/>, in any state, or, with none, an Ambient track picked at random.
+    /// Starts ambient sound on <paramref name="device"/>: the active scheme's track named
+    /// <paramref name="track"/>, in any state, or, with none, an Ambient track of the active
+    /// scheme picked at random.
     /// Returns once the sound has begun or the start was refused. A device that is already
     /// playing, or starting to, plays on as it does, and the start returns what that playback's
     /// start returns.
@@ -310,8 +311,8 @@ internal sealed class AmbientPlayer(
         var cancellationToken = playback.Stop.Token;
 
         var opened = playback.Requested is { } requested
-            ? await tracks.OpenAsync(requested, cancellationToken)
-            : await tracks.OpenAsync(all => Pick(device, all), cancellationToken);
+            ? await tracks.OpenActiveAsync(all => TrackStore.Find(all, requested), cancellationToken)
+            : await tracks.OpenActiveAsync(all => Pick(device, all), cancellationToken);
         if (opened is not var (track, audio))
             return Refused(
                 playback,
@@ -360,8 +361,8 @@ internal sealed class AmbientPlayer(
         return null;
     }
 
-    // Under the store's lock: an Ambient track at random, but the device's last-played one
-    // unless it is the only one.
+    // Under the store's lock: an Ambient track of the active scheme at random, but the device's
+    // last-played one unless it is the only one.
     private Track? Pick(Device device, IReadOnlyList<Track> all)
     {
         string? lastPlayed;

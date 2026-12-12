@@ -125,8 +125,8 @@ public sealed class AmbientPlayerTests
         var snow = await Tracks.WhiteNoiseAsync("wav", TrackLength, seed: 2);
         await harness.UploadAsync("Rain", rain);
         await harness.UploadAsync("Snow", snow);
-        await harness.TrackStore().UpdateAsync("Rain", null, TrackState.Occasional, Cancellation);
-        await harness.TrackStore().UpdateAsync("Snow", null, TrackState.Disabled, Cancellation);
+        await harness.SetStateAsync("Rain", TrackState.Occasional);
+        await harness.SetStateAsync("Snow", TrackState.Disabled);
 
         using (var noneAmbient = await harness.StartAmbientAsync(token, toilet.DeviceId))
         {
@@ -168,8 +168,8 @@ public sealed class AmbientPlayerTests
         var recording = await Tracks.WhiteNoiseAsync("wav", TimeSpan.FromSeconds(0.2));
         foreach (var name in new[] { "A", "B", "C", "D", "E" })
             await harness.UploadAsync(name, recording);
-        await harness.TrackStore().UpdateAsync("D", null, TrackState.Disabled, Cancellation);
-        await harness.TrackStore().UpdateAsync("E", null, TrackState.Occasional, Cancellation);
+        await harness.SetStateAsync("D", TrackState.Disabled);
+        await harness.SetStateAsync("E", TrackState.Occasional);
         var stored = DataVolume(harness);
 
         var picked = new List<string>();
@@ -186,8 +186,8 @@ public sealed class AmbientPlayerTests
         Assert.Null((await harness.AwaitDeviceAsync(toilet.DeviceId, _ => true)).Track);
 
         // The one Ambient track is picked every time, though the device last played it.
-        await harness.TrackStore().UpdateAsync("B", null, TrackState.Disabled, Cancellation);
-        await harness.TrackStore().UpdateAsync("C", null, TrackState.Occasional, Cancellation);
+        await harness.SetStateAsync("B", TrackState.Disabled);
+        await harness.SetStateAsync("C", TrackState.Occasional);
         for (var start = 0; start < 3; start++)
         {
             Assert.Equal("A", await harness.PlayAmbientAsync(toilet));
@@ -345,11 +345,11 @@ public sealed class AmbientPlayerTests
 
         await harness.PlayAmbientAsync(toilet);
         var packets = await toilet.NextPacketsAsync(AmbientAudio.Packets(TimeSpan.FromSeconds(0.6)));
-        Assert.NotNull((await store.UpdateAsync("Rain", "Drizzle", null, Cancellation)).Track);
+        Assert.NotNull((await store.UpdateAsync(TrackStore.DefaultScheme, "Rain", "Drizzle", null, Cancellation)).Track);
         packets.AddRange(await toilet.NextPacketsAsync(AmbientAudio.Packets(TimeSpan.FromSeconds(0.2))));
-        Assert.NotNull((await store.UpdateAsync("Drizzle", null, TrackState.Disabled, Cancellation)).Track);
+        Assert.NotNull((await store.UpdateAsync(TrackStore.DefaultScheme, "Drizzle", null, TrackState.Disabled, Cancellation)).Track);
         packets.AddRange(await toilet.NextPacketsAsync(AmbientAudio.Packets(TimeSpan.FromSeconds(0.2))));
-        Assert.NotNull((await store.DeleteAsync("Drizzle", Cancellation)).Track);
+        Assert.NotNull((await store.DeleteAsync(TrackStore.DefaultScheme, "Drizzle", Cancellation)).Track);
         // On past the loop's seam, where a playback that read the file again would find it gone.
         packets.AddRange(await toilet.NextPacketsAsync(AmbientAudio.Packets(TimeSpan.FromSeconds(0.4))));
         Assert.Equal("Rain", (await harness.AwaitDeviceAsync(toilet.DeviceId, _ => true)).Track);
