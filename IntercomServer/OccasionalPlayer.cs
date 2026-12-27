@@ -14,13 +14,14 @@ namespace IntercomServer;
 /// moment inside the window, with an Occasional track in the active scheme, it plays the next
 /// track of its round on an idle speaker, and skips the moment when no speaker is idle. A
 /// <see cref="Trigger"/> cuts the wait short and meets a moment now, whatever the window, on a
-/// speaker drawn or on the device it names, excluded or not; one that comes while a moment is
+/// speaker drawn or on the device it names, switched off or not; one that comes while a moment is
 /// under way plays nothing. A round is the active scheme's Occasional tracks not yet played in it,
 /// read from the store at each moment; once every one has played, a new round starts, whose first
 /// is not the last one played unless it is the only one. A round is of one scheme: another set
 /// active, the next moment starts a new round of it. The round is held in memory only. A speaker
-/// is a device the server knows, online,
-/// advertising an endpoint and a format the server can send, and not excluded; it is idle with no
+/// is a device the server knows, online, advertising an endpoint and a format the server can send;
+/// one whose occasional sounds are switched off (<see cref="ServerSettings.OccasionalSoundsOn"/>)
+/// is never drawn, and a sound playing as it is switched off plays on. A speaker is idle with no
 /// ambient playback, no sound <see cref="AudioSender.Interrupt"/> marked, no ChatGPT conversation,
 /// and not calling, ringing or in a call. The sound is the track decoded into the speaker's format,
 /// brought to the loudness <see cref="ServerSettings"/> holds as its start, its peaks limited
@@ -89,8 +90,8 @@ internal sealed class OccasionalPlayer(
 
     /// <summary>
     /// Meets a moment now, cutting the wait short, whatever the window: on the device
-    /// <paramref name="deviceId"/> names, excluded or not, or, with none, on a speaker drawn among
-    /// the idle ones. While a moment is under way, a sound playing included, it plays nothing and
+    /// <paramref name="deviceId"/> names, switched off or not, or, with none, on a speaker drawn
+    /// among the idle ones. While a moment is under way, a sound playing included, it plays nothing and
     /// is not kept for later. It returns at once: the moment runs on the player's own task, off
     /// the MQTT handler.
     /// </summary>
@@ -280,8 +281,8 @@ internal sealed class OccasionalPlayer(
         return idle.Count == 0 ? null : idle[Random.Shared.Next(idle.Count)];
     }
 
-    // The device a trigger names, excluded or not, when the server knows it, it is a speaker and
-    // it is idle; else null, and why.
+    // The device a trigger names, switched off or not, when the server knows it, it is a speaker
+    // and it is idle; else null, and why.
     private Speaker? Named(string deviceId, out string why)
     {
         if (!devices.TryGet(deviceId, out var device))
@@ -300,17 +301,17 @@ internal sealed class OccasionalPlayer(
         return speaker;
     }
 
-    // Every device the server knows that is a speaker and is not excluded.
+    // Every device the server knows that is a speaker and whose occasional sounds are on.
     private IEnumerable<Speaker> Speakers()
     {
         foreach (var device in devices.GetAll())
         {
-            if (!configuration.ExcludedDevices.Contains(device.DeviceId) && AsSpeaker(device, out _) is { } speaker)
+            if (settings.OccasionalSoundsOn(device.DeviceId) && AsSpeaker(device, out _) is { } speaker)
                 yield return speaker;
         }
     }
 
-    // The device as a speaker, exclusion aside, when it is online and advertises an endpoint and a
+    // The device as a speaker, its switch aside, when it is online and advertises an endpoint and a
     // format the server can send; else null, and why. An intercom's enabled bounds calls and the
     // doorbell, not this.
     private static Speaker? AsSpeaker(Device device, out string why)

@@ -82,18 +82,18 @@ public sealed class OccasionalCallTests
         string call
     )
     {
-        var settings = await OccasionalSounds.SettingsAsync();
-        // So that the sound is the speaker's.
-        settings["OCCASIONAL_EXCLUDED_DEVICES"] = $"{FirstId},{SecondId}";
-        await using var harness = await ServerHarness.StartAsync(settings);
+        await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.SettingsAsync());
         var speaker = await harness.AddDeviceAsync(SpeakerId);
         var first = await harness.AddDeviceAsync(FirstId);
         var second = await harness.AddDeviceAsync(SecondId);
         await first.ComeOnlineAsync();
+        // So that the sound is the speaker's.
+        await harness.SwitchOccasionalAsync(FirstId, "OFF");
         if (call == "joins")
         {
-            // A call the speaker, not yet online, is not rung for.
             await second.ComeOnlineAsync();
+            await harness.SwitchOccasionalAsync(SecondId, "OFF");
+            // A call the speaker, not yet online, is not rung for.
             await Calls.StartAsync(first, second);
         }
         await speaker.ComeOnlineAsync();

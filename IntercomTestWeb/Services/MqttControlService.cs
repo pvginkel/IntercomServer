@@ -260,7 +260,7 @@ public sealed partial class MqttControlService(
         _client.PublishStringAsync("intercom/server/set/ring_doorbell", "true");
 
     // The server's occasional sound, now rather than at its next moment: on a speaker it draws,
-    // or on the device named, whether or not OCCASIONAL_EXCLUDED_DEVICES names it.
+    // or on the device named, whether its "Occasional sounds" switch is on or off.
     public Task PlayOccasionalSoundAsync() =>
         _client.PublishStringAsync("intercom/server/set/play_occasional_sound", "true");
 

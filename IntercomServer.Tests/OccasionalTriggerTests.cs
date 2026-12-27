@@ -7,7 +7,7 @@ namespace IntercomServer.Tests;
 /// <summary>
 /// A trigger, as IntercomTestWeb's buttons publish it, meets a moment now: it cuts the wait short,
 /// whatever the window, and plays the round's next track on a speaker drawn among the idle ones,
-/// or on the device it names, excluded or not, so long as that device is a speaker and idle; when
+/// or on the device it names, switched off or not, so long as that device is a speaker and idle; when
 /// it is not, nothing plays, the server logs why and the track keeps its turn. One that comes
 /// while a moment is under way plays nothing and is not kept for later, and one with no
 /// Occasional track is logged. Each is logged as it comes. A retained trigger, or one whose
@@ -58,30 +58,29 @@ public sealed class OccasionalTriggerTests
     }
 
     [Fact]
-    public async Task A_trigger_on_a_device_plays_on_it_though_OCCASIONAL_EXCLUDED_DEVICES_names_it_and_one_on_no_device_never_draws_it()
+    public async Task A_trigger_on_a_device_plays_on_it_though_its_occasional_sounds_are_switched_off_and_one_on_no_device_does_not_draw_it()
     {
         using var log = ServerLog.Capture();
-        var settings = await OccasionalSounds.TriggeredSettingsAsync();
-        settings["OCCASIONAL_EXCLUDED_DEVICES"] = SpeakerId;
-        await using var harness = await ServerHarness.StartAsync(settings);
-        var excluded = await harness.AddDeviceAsync(SpeakerId);
+        await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.TriggeredSettingsAsync());
+        var switchedOff = await harness.AddDeviceAsync(SpeakerId);
         var other = await harness.AddDeviceAsync(OtherId);
-        await excluded.ComeOnlineAsync();
+        await switchedOff.ComeOnlineAsync();
         await other.ComeOnlineAsync();
+        await harness.SwitchOccasionalAsync(SpeakerId, "OFF");
         var tracks = await harness.UploadNoiseAsync(LivePlayback.Format, TrackLength, "Chime");
         await harness.SetOccasionalAsync("Chime");
 
         await harness.TriggerOccasionalAsync(SpeakerId);
-        var named = await OccasionalSounds.NextSoundAsync(excluded);
+        var named = await OccasionalSounds.NextSoundAsync(switchedOff);
         await harness.TriggerOccasionalAsync();
         var drawn = await OccasionalSounds.NextSoundAsync(other);
 
         AmbientAudio.AssertNumbered(named, first: 0);
         OccasionalSounds.AssertWhole(named, tracks["Chime"]);
-        // The first sound it was sent: the named one played on the excluded device alone.
+        // The first sound it was sent: the named one played on the device switched off alone.
         AmbientAudio.AssertNumbered(drawn, first: 0);
         OccasionalSounds.AssertWhole(drawn, tracks["Chime"]);
-        Assert.Equal(0, excluded.ReceivedPacketCount);
+        Assert.Equal(0, switchedOff.ReceivedPacketCount);
         Assert.Contains($"Received a trigger of the occasional sound on device {SpeakerId}", log.Messages<OccasionalPlayer>());
     }
 

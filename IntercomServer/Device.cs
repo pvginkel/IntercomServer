@@ -50,7 +50,7 @@ internal class Device(string topicPrefix, string deviceId)
 
     /// <summary>
     /// Whether the device advertises an <c>audio_formats.out</c>, in any format: it gets the
-    /// ambient switch, and the ambient player plays on it in an <see cref="OutputFormat"/>.
+    /// <see cref="DeviceSwitches"/>, and the players play on it in an <see cref="OutputFormat"/>.
     /// </summary>
     public bool HasSpeaker => Configuration?.AudioFormats?.Out != null;
 

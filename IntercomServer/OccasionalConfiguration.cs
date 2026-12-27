@@ -3,9 +3,9 @@ using System.Globalization;
 namespace IntercomServer;
 
 /// <summary>
-/// When the occasional player plays, how long it waits between its moments, and the devices it
-/// never plays on. Populated from environment variables in <c>Program.cs</c>. The loudness its
-/// sound is levelled to is a setting the server keeps at run time, <see cref="ServerSettings"/>.
+/// When the occasional player plays, and how long it waits between its moments. Populated from
+/// environment variables in <c>Program.cs</c>. The loudness its sound is levelled to, and the
+/// devices it may not draw, are settings the server keeps at run time, <see cref="ServerSettings"/>.
 /// </summary>
 internal class OccasionalConfiguration
 {
@@ -31,19 +31,13 @@ internal class OccasionalConfiguration
     /// <summary>The longest wait before each moment, in whole seconds (<c>OCCASIONAL_WAIT_MAX_SECONDS</c>): half an hour.</summary>
     public TimeSpan LongestWait { get; init; } = TimeSpan.FromSeconds(1800);
 
-    /// <summary>
-    /// The ids of the devices the player never plays on, such as a board on the operator's bench.
-    /// Set as a comma-separated list in <c>OCCASIONAL_EXCLUDED_DEVICES</c>: none.
-    /// </summary>
-    public IReadOnlyList<string> ExcludedDevices { get; init; } = [];
-
     /// <summary>Whether an occasional sound may start at <paramref name="time"/>: from the window's start, and before its end.</summary>
     public bool WindowHolds(TimeOnly time) => time >= WindowStart && time < WindowEnd;
 
     /// <summary>
     /// Validates the configuration at startup, throwing on a window that does not start before it
-    /// ends, a shortest wait under a second, a longest wait under the shortest or past a delay's
-    /// reach, and an excluded entry that cannot be a device id.
+    /// ends, a shortest wait under a second, and a longest wait under the shortest or past a
+    /// delay's reach.
     /// </summary>
     public void Validate()
     {
@@ -61,15 +55,6 @@ internal class OccasionalConfiguration
                 $"OCCASIONAL_WAIT_MAX_SECONDS must be from OCCASIONAL_WAIT_MIN_SECONDS ({(long)ShortestWait.TotalSeconds}) "
                     + $"to {(long)LongestDelay.TotalSeconds} seconds."
             );
-
-        foreach (var deviceId in ExcludedDevices)
-        {
-            if (deviceId.Length == 0 || deviceId.IndexOfAny(['/', '+', '#']) >= 0)
-                throw new InvalidOperationException(
-                    $"OCCASIONAL_EXCLUDED_DEVICES holds '{deviceId}', which is not a device id: each is "
-                        + "one topic level, neither empty nor holding '/', '+' or '#'."
-                );
-        }
     }
 
     private static string TimeOfDay(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);

@@ -29,14 +29,13 @@ public sealed class OccasionalGivingWayTests
         string came
     )
     {
-        var settings = await OccasionalSounds.SettingsAsync();
-        // So that the sound is the speaker's.
-        settings["OCCASIONAL_EXCLUDED_DEVICES"] = CallerId;
-        await using var harness = await ServerHarness.StartAsync(settings);
+        await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.SettingsAsync());
         var speaker = await harness.AddDeviceAsync(SpeakerId);
         var caller = await harness.AddDeviceAsync(CallerId);
         await speaker.ComeOnlineAsync();
         await caller.ComeOnlineAsync();
+        // So that the sound is the speaker's.
+        await harness.SwitchOccasionalAsync(CallerId, "OFF");
         var tracks = await harness.UploadNoiseAsync(LivePlayback.Format, TrackLength, "A", "B");
 
         foreach (var name in tracks.Keys)

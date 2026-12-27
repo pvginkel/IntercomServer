@@ -173,8 +173,8 @@ internal partial class Program
                 services.AddHostedService(p => p.GetRequiredService<ServerSettings>());
                 services.AddHostedService<Service>();
                 // Hosted services stop in the reverse of this order, so the playbacks end, and the
-                // switch publishes their ends, while the server is still connected.
-                services.AddHostedService(p => p.GetRequiredService<AmbientSwitch>());
+                // switches publish their ends, while the server is still connected.
+                services.AddHostedService(p => p.GetRequiredService<DeviceSwitches>());
                 services.AddHostedService(p => p.GetRequiredService<AmbientPlayer>());
                 services.AddHostedService(p => p.GetRequiredService<OccasionalPlayer>());
                 services.AddSingleton(
@@ -225,9 +225,6 @@ internal partial class Program
                     LongestWait = env("OCCASIONAL_WAIT_MAX_SECONDS") is { Length: > 0 } waitMax
                         ? TimeSpan.FromSeconds(WholeSeconds("OCCASIONAL_WAIT_MAX_SECONDS", waitMax))
                         : new OccasionalConfiguration().LongestWait,
-                    ExcludedDevices = env("OCCASIONAL_EXCLUDED_DEVICES") is { Length: > 0 } excludedDevices
-                        ? excludedDevices.Split(',', StringSplitOptions.TrimEntries)
-                        : new OccasionalConfiguration().ExcludedDevices,
                 };
                 occasionalConfiguration.Validate();
                 services.AddSingleton(occasionalConfiguration);
@@ -294,7 +291,7 @@ internal partial class Program
                 services.AddSingleton<AlarmManager>();
                 services.AddSingleton<PlaybackManager>();
                 services.AddSingleton<AmbientPlayer>();
-                services.AddSingleton<AmbientSwitch>();
+                services.AddSingleton<DeviceSwitches>();
                 services.AddSingleton<OccasionalPlayer>();
                 services.AddSingleton(new AudioDecoder("ffmpeg"));
                 services.AddSingleton<SoundLibrary>();

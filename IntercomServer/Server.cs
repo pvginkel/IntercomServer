@@ -16,7 +16,7 @@ internal class Server(
     AlarmManager alarmManager,
     PlaybackManager playbackManager,
     AmbientPlayer ambientPlayer,
-    AmbientSwitch ambientSwitch,
+    DeviceSwitches deviceSwitches,
     OccasionalPlayer occasionalPlayer,
     ServerSettings settings,
     ServerLock serverLock
@@ -35,8 +35,13 @@ internal class Server(
 
     public const string Offline = "offline";
 
-    // The topic of a switch's command, under intercom/server/.
+    // The topics of the switches' commands, under intercom/server/.
     private static readonly Regex AmbientCommandRe = new("^devices/(?<device>[^/]+)/set/ambient$", RegexOptions.Compiled);
+
+    private static readonly Regex OccasionalCommandRe = new(
+        "^devices/(?<device>[^/]+)/set/occasional_sounds$",
+        RegexOptions.Compiled
+    );
 
     /// <summary>Where a trigger of the occasional sound on one device comes, by its id.</summary>
     public const string OccasionalTriggerFilter = "intercom/server/devices/+/set/play_occasional_sound";
@@ -151,7 +156,8 @@ internal class Server(
         // Subscriptions don't survive a reconnect (clean session), so (re)establish them on every
         // successful connect.
         await client.SubscribeAsync("intercom/server/set/+", cancellationToken: cancellationToken);
-        await client.SubscribeAsync(AmbientSwitch.CommandFilter, cancellationToken: cancellationToken);
+        await client.SubscribeAsync(DeviceSwitches.AmbientCommandFilter, cancellationToken: cancellationToken);
+        await client.SubscribeAsync(DeviceSwitches.OccasionalCommandFilter, cancellationToken: cancellationToken);
         await client.SubscribeAsync(OccasionalTriggerFilter, cancellationToken: cancellationToken);
         foreach (var prefix in devicesConfiguration.TopicPrefixes)
         {
@@ -293,7 +299,17 @@ internal class Server(
     {
         if (AmbientCommandRe.Match(topic) is { Success: true } ambientCommand)
         {
-            ambientSwitch.HandleCommand(ambientCommand.Groups["device"].Value, message);
+            deviceSwitches.HandleAmbientCommand(ambientCommand.Groups["device"].Value, message);
+            return;
+        }
+
+        if (OccasionalCommandRe.Match(topic) is { Success: true } occasionalCommand)
+        {
+            await deviceSwitches.HandleOccasionalCommandAsync(
+                occasionalCommand.Groups["device"].Value,
+                message,
+                _shutdownCts.Token
+            );
             return;
         }
 
@@ -422,7 +438,7 @@ internal class Server(
                         device.Configuration
                     );
 
-                ambientSwitch.HandleConfiguration(device);
+                deviceSwitches.HandleConfiguration(device);
                 break;
 
             case "state":

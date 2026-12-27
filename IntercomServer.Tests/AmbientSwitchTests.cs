@@ -7,13 +7,15 @@ namespace IntercomServer.Tests;
 
 /// <summary>
 /// The "Ambient sound" switch and the "Ambient track" sensor, as Home Assistant meets them over
-/// the broker. Each device that advertises an <c>audio_formats.out</c> gets both, retained, on its
-/// own page, its switch off as the server finds it, whatever capabilities it lists, and a
+/// the broker, and the "Occasional sounds" switch beside them. Each device that advertises an
+/// <c>audio_formats.out</c> gets all three, retained, on its own page, its ambient sound off and
+/// its occasional sounds on as the server finds it, whatever capabilities it lists, and a
 /// configuration that advertises none empties them. The switch's <c>ON</c> and <c>OFF</c> start and
 /// stop the ambient sound, heard at the device's UDP listener, and the state follows the playback
 /// whatever starts or ends it. A retained command is ignored, and a refused start leaves the
 /// switch off. The server says it is online, and offline by its will or at a clean stop, and a
-/// removed device's switch and sensor are emptied.
+/// removed device's switches and sensor are emptied. What the "Occasional sounds" switch does is
+/// <c>OccasionalSwitchTests</c>'.
 /// </summary>
 public sealed class AmbientSwitchTests
 {
@@ -22,7 +24,7 @@ public sealed class AmbientSwitchTests
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Each_device_that_advertises_an_out_gets_a_retained_switch_and_sensor_on_its_own_page_its_switch_off_as_it_is_found_and_one_that_advertises_none_has_them_emptied()
+    public async Task Each_device_that_advertises_an_out_gets_its_retained_switches_and_sensor_on_its_own_page_as_it_is_found_and_one_that_advertises_none_has_them_emptied()
     {
         await using var harness = await ServerHarness.StartAsync();
         var observer = await harness.ObserveAsync("homeassistant/#", "intercom/server/devices/#");
@@ -45,13 +47,14 @@ public sealed class AmbientSwitchTests
 
         // Each device's messages come in the order the server publishes them; the devices' interleave.
         var messages = new List<ObservedMessage>();
-        while (messages.Count < 10)
+        while (messages.Count < 13)
             messages.Add(await observer.NextAsync());
         AssertMessages(
             messages,
             intercom,
             (HomeAssistant.SwitchTopic(intercom.DeviceId), HomeAssistant.SwitchDiscovery(intercom, intercom.DeviceId)),
             (HomeAssistant.SensorTopic(intercom.DeviceId), HomeAssistant.SensorDiscovery(intercom, intercom.DeviceId)),
+            (HomeAssistant.OccasionalSwitchTopic(intercom.DeviceId), HomeAssistant.OccasionalSwitchDiscovery(intercom, intercom.DeviceId)),
             (HomeAssistant.StateTopic(intercom.DeviceId), HomeAssistant.Off())
         );
         AssertMessages(
@@ -59,6 +62,7 @@ public sealed class AmbientSwitchTests
             noOut,
             (HomeAssistant.SwitchTopic(noOut.DeviceId), null),
             (HomeAssistant.SensorTopic(noOut.DeviceId), null),
+            (HomeAssistant.OccasionalSwitchTopic(noOut.DeviceId), null),
             (HomeAssistant.StateTopic(noOut.DeviceId), null)
         );
         var uniqueId = DeviceApi.UniqueId(toilet);
@@ -68,6 +72,7 @@ public sealed class AmbientSwitchTests
             (HomeAssistant.StateTopic(toilet.DeviceId), HomeAssistant.On("Rain")),
             (HomeAssistant.SwitchTopic(toilet.DeviceId), HomeAssistant.SwitchDiscovery(toilet, uniqueId)),
             (HomeAssistant.SensorTopic(toilet.DeviceId), HomeAssistant.SensorDiscovery(toilet, uniqueId)),
+            (HomeAssistant.OccasionalSwitchTopic(toilet.DeviceId), HomeAssistant.OccasionalSwitchDiscovery(toilet, uniqueId)),
             (HomeAssistant.StateTopic(toilet.DeviceId), HomeAssistant.Off())
         );
 
@@ -81,6 +86,10 @@ public sealed class AmbientSwitchTests
                 HomeAssistant.SensorTopic(device.DeviceId),
                 HomeAssistant.SensorDiscovery(device, id)
             );
+            (await harness.RetainedAsync(HomeAssistant.OccasionalSwitchTopic(device.DeviceId))).AssertIs(
+                HomeAssistant.OccasionalSwitchTopic(device.DeviceId),
+                HomeAssistant.OccasionalSwitchDiscovery(device, id)
+            );
             (await harness.RetainedAsync(HomeAssistant.StateTopic(device.DeviceId))).AssertIs(
                 HomeAssistant.StateTopic(device.DeviceId),
                 HomeAssistant.Off()
@@ -89,7 +98,7 @@ public sealed class AmbientSwitchTests
     }
 
     [Fact]
-    public async Task A_configuration_that_gains_or_loses_its_out_publishes_or_empties_the_switch_whatever_capabilities_it_lists_and_the_switch_plays_on_an_intercom()
+    public async Task A_configuration_that_gains_or_loses_its_out_publishes_or_empties_the_switches_whatever_capabilities_it_lists_and_the_ambient_switch_plays_on_an_intercom()
     {
         await using var harness = await ServerHarness.StartAsync();
         var intercom = await harness.AddDeviceAsync("0x0a0001");
@@ -102,12 +111,14 @@ public sealed class AmbientSwitchTests
         [
             (HomeAssistant.SwitchTopic(intercom.DeviceId), HomeAssistant.SwitchDiscovery(intercom, intercom.DeviceId)),
             (HomeAssistant.SensorTopic(intercom.DeviceId), HomeAssistant.SensorDiscovery(intercom, intercom.DeviceId)),
+            (HomeAssistant.OccasionalSwitchTopic(intercom.DeviceId), HomeAssistant.OccasionalSwitchDiscovery(intercom, intercom.DeviceId)),
             (state, HomeAssistant.Off()),
         ];
         (string Topic, JsonNode? Payload)[] emptied =
         [
             (HomeAssistant.SwitchTopic(intercom.DeviceId), null),
             (HomeAssistant.SensorTopic(intercom.DeviceId), null),
+            (HomeAssistant.OccasionalSwitchTopic(intercom.DeviceId), null),
             (state, null),
         ];
 
@@ -223,7 +234,7 @@ public sealed class AmbientSwitchTests
         if (end == "shutdown")
             (await observer.NextAsync()).AssertIs(HomeAssistant.StatusTopic, "offline");
 
-        // A device gone offline keeps its switch and sensor, which its state shows unavailable.
+        // A device gone offline keeps its switches and sensor, which its state shows unavailable.
         if (end == "offline")
         {
             var uniqueId = DeviceApi.UniqueId(toilet);
@@ -235,13 +246,17 @@ public sealed class AmbientSwitchTests
                 HomeAssistant.SensorTopic(deviceId),
                 HomeAssistant.SensorDiscovery(toilet, uniqueId)
             );
+            (await harness.RetainedAsync(HomeAssistant.OccasionalSwitchTopic(deviceId))).AssertIs(
+                HomeAssistant.OccasionalSwitchTopic(deviceId),
+                HomeAssistant.OccasionalSwitchDiscovery(toilet, uniqueId)
+            );
         }
     }
 
     [Theory]
     [InlineData("configuration")]
     [InlineData("state")]
-    public async Task A_removed_device_has_its_switch_sensor_and_state_emptied_and_its_playback_s_end_publishes_nothing_after(
+    public async Task A_removed_device_has_its_switches_sensor_and_state_emptied_and_its_playback_s_end_publishes_nothing_after(
         string removal
     )
     {
@@ -269,6 +284,7 @@ public sealed class AmbientSwitchTests
         [
             (HomeAssistant.SwitchTopic(deviceId), HomeAssistant.SwitchDiscovery(toilet, uniqueId).ToJsonString()),
             (HomeAssistant.SensorTopic(deviceId), HomeAssistant.SensorDiscovery(toilet, uniqueId).ToJsonString()),
+            (HomeAssistant.OccasionalSwitchTopic(deviceId), HomeAssistant.OccasionalSwitchDiscovery(toilet, uniqueId).ToJsonString()),
             (HomeAssistant.StateTopic(deviceId), HomeAssistant.Off().ToJsonString()),
         ];
         (string Topic, string Payload)[] expected =
@@ -277,6 +293,7 @@ public sealed class AmbientSwitchTests
             (HomeAssistant.StateTopic(deviceId), HomeAssistant.On("Rain").ToJsonString()),
             (HomeAssistant.SwitchTopic(deviceId), ""),
             (HomeAssistant.SensorTopic(deviceId), ""),
+            (HomeAssistant.OccasionalSwitchTopic(deviceId), ""),
             (HomeAssistant.StateTopic(deviceId), ""),
             .. found,
         ];

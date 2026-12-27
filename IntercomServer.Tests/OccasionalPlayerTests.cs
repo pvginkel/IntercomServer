@@ -13,8 +13,8 @@ namespace IntercomServer.Tests;
 /// a window set around the test's own time, and heard at the devices' UDP listeners. At a moment
 /// inside the window, with an Occasional track, it plays one on a speaker drawn among the idle
 /// ones: any device the server knows, an intercom or a toilet, online, advertising an endpoint
-/// and a format the server can send, and not excluded; idle with no ambient playback, no other
-/// sound of the server's and no ChatGPT reply. The sound is the track decoded into the speaker's
+/// and a format the server can send, and not switched off (<c>OccasionalSwitchTests</c>); idle
+/// with no ambient playback, no other sound of the server's and no ChatGPT reply. The sound is the track decoded into the speaker's
 /// format, levelled to the occasional loudness set and played once on the device's counter,
 /// from its start to its end, and it ends early once its device goes offline, is removed or
 /// advertises no endpoint or another format, and at the server's shutdown. Each Occasional track
@@ -146,7 +146,6 @@ public sealed class OccasionalPlayerTests
                     ["OCCASIONAL_WINDOW_END"] = "18:45",
                     ["OCCASIONAL_WAIT_MIN_SECONDS"] = "60",
                     ["OCCASIONAL_WAIT_MAX_SECONDS"] = "90",
-                    ["OCCASIONAL_EXCLUDED_DEVICES"] = " 0x0a0001 , 0x0b0001",
                 }
             )
         )
@@ -156,7 +155,6 @@ public sealed class OccasionalPlayerTests
                 (new TimeOnly(9, 30), new TimeOnly(18, 45), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(90)),
                 (configuration.WindowStart, configuration.WindowEnd, configuration.ShortestWait, configuration.LongestWait)
             );
-            Assert.Equal(["0x0a0001", "0x0b0001"], configuration.ExcludedDevices);
         }
 
         foreach (var unset in new[] { null, "" })
@@ -168,7 +166,6 @@ public sealed class OccasionalPlayerTests
                     ["OCCASIONAL_WINDOW_END"] = unset,
                     ["OCCASIONAL_WAIT_MIN_SECONDS"] = unset,
                     ["OCCASIONAL_WAIT_MAX_SECONDS"] = unset,
-                    ["OCCASIONAL_EXCLUDED_DEVICES"] = unset,
                 }
             );
             var configuration = harness.Services.GetRequiredService<OccasionalConfiguration>();
@@ -176,7 +173,6 @@ public sealed class OccasionalPlayerTests
                 (new TimeOnly(8, 0), new TimeOnly(21, 0), TimeSpan.FromSeconds(1200), TimeSpan.FromSeconds(1800)),
                 (configuration.WindowStart, configuration.WindowEnd, configuration.ShortestWait, configuration.LongestWait)
             );
-            Assert.Empty(configuration.ExcludedDevices);
         }
     }
 
@@ -192,8 +188,6 @@ public sealed class OccasionalPlayerTests
     [InlineData("OCCASIONAL_WAIT_MIN_SECONDS=60;OCCASIONAL_WAIT_MAX_SECONDS=59", "OCCASIONAL_WAIT_MAX_SECONDS")]
     [InlineData("OCCASIONAL_WAIT_MAX_SECONDS=4294968", "OCCASIONAL_WAIT_MAX_SECONDS")]
     [InlineData("OCCASIONAL_WAIT_MAX_SECONDS=30m", "OCCASIONAL_WAIT_MAX_SECONDS")]
-    [InlineData("OCCASIONAL_EXCLUDED_DEVICES=0x0a0001,", "OCCASIONAL_EXCLUDED_DEVICES")]
-    [InlineData("OCCASIONAL_EXCLUDED_DEVICES=intercom/client/0x0a0001", "OCCASIONAL_EXCLUDED_DEVICES")]
     public async Task A_setting_not_of_its_form_or_breaking_its_rule_stops_the_server_s_start_naming_it(string settings, string named)
     {
         var values = settings.Split(';').Select(setting => setting.Split('=')).ToDictionary(pair => pair[0], pair => (string?)pair[1]);
@@ -204,27 +198,23 @@ public sealed class OccasionalPlayerTests
     }
 
     [Fact]
-    public async Task Every_speaker_may_be_picked_an_intercom_and_a_toilet_alike_enabled_or_not_and_never_a_device_that_is_no_speaker_or_is_excluded()
+    public async Task Every_speaker_may_be_picked_an_intercom_and_a_toilet_alike_enabled_or_not_and_never_a_device_that_is_no_speaker()
     {
         using var log = ServerLog.Capture();
-        var settings = await OccasionalSounds.SettingsAsync();
-        settings["OCCASIONAL_EXCLUDED_DEVICES"] = "0x0a0003";
-        await using var harness = await ServerHarness.StartAsync(settings);
+        await using var harness = await ServerHarness.StartAsync(await OccasionalSounds.SettingsAsync());
         var disabled = await harness.AddDeviceAsync("0x0a0001");
         await disabled.PublishConfigurationAsync();
         await disabled.PublishStateAsync(enabled: false);
         var toilet = await harness.AddToiletAsync("0x0b0001");
-        var excluded = await harness.AddDeviceAsync("0x0a0003");
-        await excluded.ComeOnlineAsync();
-        var offline = await harness.AddDeviceAsync("0x0a0004");
+        var offline = await harness.AddDeviceAsync("0x0a0002");
         await offline.PublishConfigurationAsync();
         await offline.PublishStateAsync(online: false);
-        var noEndpoint = await harness.AddDeviceAsync("0x0a0005");
+        var noEndpoint = await harness.AddDeviceAsync("0x0a0003");
         var withoutEndpoint = noEndpoint.DefaultConfiguration();
         withoutEndpoint.Remove("endpoint");
         await noEndpoint.PublishConfigurationAsync(withoutEndpoint);
         await noEndpoint.PublishStateAsync();
-        var stereo = await harness.AddDeviceAsync("0x0a0006");
+        var stereo = await harness.AddDeviceAsync("0x0a0004");
         var stereoOut = stereo.DefaultConfiguration();
         stereoOut["audio_formats"]!["out"]!["channel_layout"] = "stereo";
         await stereo.PublishConfigurationAsync(stereoOut);
@@ -237,7 +227,7 @@ public sealed class OccasionalPlayerTests
         await OccasionalSounds.NextSoundAsync(disabled);
         await OccasionalSounds.NextSoundAsync(toilet);
 
-        foreach (var device in new[] { excluded, offline, noEndpoint, stereo })
+        foreach (var device in new[] { offline, noEndpoint, stereo })
         {
             Assert.Equal(0, device.ReceivedPacketCount);
             Assert.DoesNotContain(log.Messages<OccasionalPlayer>(), message => message.Contains(device.DeviceId));
