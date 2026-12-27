@@ -3,10 +3,10 @@
 The server plays ambient sound on any device that advertises an `audio_formats.out`, an
 intercom as much as a ToiletAutomation device: one track at a time on each, levelled, faded in,
 looped and faded out. Home Assistant starts and stops it through a switch the server publishes
-on each device's own page, and the device routes of the API do the same. The tracks are the
-active scheme's, of those the server keeps under `<DATA_DIR>/ambient`, in
-[`web-host.md`](web-host.md); a track set to Occasional is played once now and then instead, in
-[`occasional-sound.md`](occasional-sound.md).
+on each device's own page, beside the one that allows the occasional sounds there, and the device
+routes of the API do the same. The tracks are the active scheme's, of those the server keeps under
+`<DATA_DIR>/ambient`, in [`web-host.md`](web-host.md); a track set to Occasional is played once
+now and then instead, in [`occasional-sound.md`](occasional-sound.md).
 How the server finds a device, and the packets and counter every sound reaches it in, are in
 [`devices.md`](devices.md).
 
@@ -87,44 +87,57 @@ The occasional sound never plays beside the ambient sound: it goes only to a dev
 ambient playback, and a start that makes a playback ends it at once, whether the start then
 plays or is refused ([`occasional-sound.md`](occasional-sound.md)).
 
-## The Home Assistant switch
+## The Home Assistant switches
 
 For each device whose configuration advertises an `audio_formats.out`, in any format, and
-carries a `unique_id`, the server publishes, through Home Assistant's MQTT discovery, a switch
-"Ambient sound" and a sensor "Ambient track", which holds the name of the track playing and is
-empty when none is. Their `device.identifiers` is that `unique_id`, the identifier the firmware gives its
-own device, so both show on the device's own page, and Home Assistant names each from the
-device's name and its own. A device whose configuration has no `unique_id` gets no switch, and
-the server logs a warning.
+carries a `unique_id`, the server publishes three entities through Home Assistant's MQTT
+discovery:
+
+- the switch **"Ambient sound"**, which starts and stops the ambient sound;
+- the sensor **"Ambient track"**, which holds the name of the track playing and is empty when none
+  is;
+- the switch **"Occasional sounds"**, a setting: whether the occasional player may draw the device
+  ([`occasional-sound.md`](occasional-sound.md#the-switch) says what it does and where it is kept).
+
+Their `device.identifiers` is that `unique_id`, the identifier the firmware gives its own device, so
+all three show on the device's own page, and Home Assistant names each from the device's name and
+its own. A device whose configuration has no `unique_id` gets none of them, and the server logs a
+warning.
 
 | Topic | Retained | Published by | Payload |
 | --- | --- | --- | --- |
 | `homeassistant/switch/intercom_server/<device_id>_ambient_sound/config` | yes | the server | the switch's discovery, its `unique_id` `intercom_server_<device_id>_ambient_sound` |
 | `homeassistant/sensor/intercom_server/<device_id>_ambient_track/config` | yes | the server | the sensor's discovery, its `unique_id` `intercom_server_<device_id>_ambient_track` |
-| `intercom/server/devices/<device_id>/state` | yes | the server | `{"ambient":"ON","track":"<name>"}` or `{"ambient":"OFF"}` |
+| `homeassistant/switch/intercom_server/<device_id>_occasional_sounds/config` | yes | the server | the switch's discovery, its `unique_id` `intercom_server_<device_id>_occasional_sounds` |
+| `intercom/server/devices/<device_id>/state` | yes | the server | `{"ambient":"ON","track":"<name>","occasional_sounds":"ON"}`, with no `track` while `ambient` is `OFF`; `occasional_sounds` is `ON` or `OFF` whatever `ambient` is |
 | `intercom/server/devices/<device_id>/set/ambient` | no | Home Assistant | `ON` or `OFF` |
+| `intercom/server/devices/<device_id>/set/occasional_sounds` | no | Home Assistant | `ON` or `OFF` |
 
 - **The node id** is `intercom_server`, never the device id: the firmware empties, on every
   connect, each retained discovery config under its own node id that it did not publish itself.
 - **Discovery and state** go out each time the server reads the device's configuration, so at
-  its start, as each device's retained configuration arrives, every switch is published off: a
-  restart resumes no playback. The state goes out again as a playback's sound begins and as the
-  playback ends, whatever started or stopped it, and as a start from the switch is refused, so a
-  refused `ON` reads off. A configuration that advertises no `out`, or has no `unique_id`,
-  empties the two discovery configs and the state instead, retained, logging `Removing the
-  ambient switch of device <device_id>`, so a device that loses its `out` loses its switch. The
-  publications go out one at a time, each with what holds when it goes, so the last one out
-  holds what holds now.
-- **The commands.** `ON` starts a playback of a track picked at random, and `OFF` stops it,
-  neither holding up the server's other messages. A retained command, one the broker kept from
-  before the server subscribed, is ignored, so a stale `ON` cannot start sound after a restart.
-  A command for a device the server does not know is ignored too.
-- **Availability.** Both entities are available while the server and the device are online:
+  its start, as each device's retained configuration arrives, every "Ambient sound" is published
+  off, since a restart resumes no playback, and every "Occasional sounds" as it was set. The state
+  goes out again as a playback's sound begins and as the playback ends, whatever started or
+  stopped it, as a start from the switch is refused, so a refused `ON` reads off, and as the
+  occasional sounds are switched, once the setting is kept. A configuration that advertises no
+  `out`, or has no `unique_id`, empties the three discovery configs and the state instead,
+  retained, logging `Removing the switches of device <device_id>`, so a device that loses its
+  `out` loses its switches. The publications go out one at a time, each with what holds when it
+  goes, so the last one out holds what holds now.
+- **The commands.** On `set/ambient`, `ON` starts a playback of a track picked at random, and
+  `OFF` stops it, neither holding up the server's other messages. On `set/occasional_sounds`,
+  either sets the setting. A retained command, one the broker kept from before the server
+  subscribed, is ignored, so a stale one can neither start sound after a restart nor undo what
+  was set since. A command that is neither `ON` nor `OFF`, or is for a device the server does not
+  know, is ignored too, with a warning.
+- **Availability.** The entities are available while the server and the device are online:
   `intercom/server/status` reads `online` ([`devices.md`](devices.md)), and the device's own
-  `<prefix>/<device_id>/state` has `online` true. A device that goes offline keeps its switch,
+  `<prefix>/<device_id>/state` has `online` true. A device that goes offline keeps its switches,
   shown unavailable.
-- **Removal.** A device removed by an empty `configuration` or `state` has its two discovery
-  configs and its state emptied, retained, so Home Assistant drops both entities.
+- **Removal.** A device removed by an empty `configuration` or `state` has its three discovery
+  configs and its state emptied, retained, so Home Assistant drops the entities. Its "Occasional
+  sounds" setting is kept for when it comes back.
 
 ## The device routes
 

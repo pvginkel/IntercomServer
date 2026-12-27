@@ -16,10 +16,11 @@ not own:
 - **MQTT**: the `<prefix>/<id>/…` topics the devices publish under each prefix in
   `DEVICES_TOPIC_PREFIXES` (`intercom/client` and `toilet_automation` by default), the `…/set/…`
   topics the server publishes back under the device's own prefix (`Server.cs`, `Device.cs`),
-  `intercom/server/set/…` and `intercom/server/devices/<id>/set/ambient`, which Home Assistant
-  publishes, and what the server publishes, retained, for Home Assistant: `intercom/server/status`,
-  `intercom/server/devices/<id>/state` and the ambient switch's discovery under `homeassistant/…`
-  (`AmbientSwitch.cs`). Topic names, payload shapes, casing and enum strings are shared verbatim
+  `intercom/server/set/…` and `intercom/server/devices/<id>/set/ambient` and
+  `…/set/occasional_sounds`, which Home Assistant publishes, and what the server publishes,
+  retained, for Home Assistant: `intercom/server/status`, `intercom/server/devices/<id>/state` and
+  the discovery of each device's two switches and track sensor under `homeassistant/…`
+  (`DeviceSwitches.cs`). Topic names, payload shapes, casing and enum strings are shared verbatim
   with the intercom and ToiletAutomation firmware and with Home Assistant. The JSON shapes the
   devices publish are the DTOs in `IntercomServer.Utils`.
 - **UDP audio**: PCM in the format each device advertises as `audio_formats.out` (`Device.cs`), in

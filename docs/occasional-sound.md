@@ -5,9 +5,10 @@ speaker drawn at random among the idle ones: one sound at a time for the whole h
 [trigger](#a-trigger) plays one now, on a speaker drawn or on a device it names. The tracks
 are the active scheme's, of those the server keeps under `<DATA_DIR>/ambient`, in
 [`web-host.md`](web-host.md), where a track is set to Occasional; with none of the active
-scheme's set to Occasional, the player plays nothing. Nothing of it shows in Home Assistant or
-in `GET /api/devices`, whose `track` is the ambient sound's ([`ambient-sound.md`](ambient-sound.md)):
-the server's log names each sound.
+scheme's set to Occasional, the player plays nothing. In Home Assistant each device has a switch,
+["Occasional sounds"](#the-switch), which while off keeps the device out of the draw. The sounds
+themselves show neither there nor in `GET /api/devices`, whose `track` is the ambient sound's
+([`ambient-sound.md`](ambient-sound.md)): the server's log names each one.
 
 ## A moment
 
@@ -32,9 +33,9 @@ the server's log names each sound.
   knows under `DEVICES_TOPIC_PREFIXES` ([`devices.md`](devices.md)), whatever its
   `capabilities` and an intercom that is not `enabled` among them, that is online, advertises
   an endpoint the server can parse and an `audio_formats.out` of mono 16-bit PCM at 8 to
-  192 kHz, and is not named in `OCCASIONAL_EXCLUDED_DEVICES`, which a trigger that names the
-  device overrides. With no speaker idle, the moment is skipped, logging `No speaker is idle,
-  so this moment plays no occasional sound`, and the track keeps its turn.
+  192 kHz. One whose [switch](#the-switch) is off is never drawn. With no speaker idle, or none
+  of the idle ones switched on, the moment is skipped, logging `No speaker is idle, so this
+  moment plays no occasional sound`, and the track keeps its turn.
 - **The turn.** Once its speaker is drawn, the track has had its turn in the round, whatever then
   becomes of its sound.
 
@@ -55,8 +56,8 @@ with the payload `true`:
   otherwise a moment like any other: the round's next track, its turn taken once its speaker is
   drawn, a moment skipped as above when no speaker is idle, and the next wait drawn once it is
   over.
-- **On a device.** A trigger that names a device plays on it, though `OCCASIONAL_EXCLUDED_DEVICES`
-  names it, while the server knows it and it is a speaker otherwise, and idle. When it is not,
+- **On a device.** A trigger that names a device plays on it, whatever its [switch](#the-switch)
+  says, while the server knows it and it is a speaker, and idle. When it is not,
   nothing plays, the track keeps its turn, and the server logs the warning `Device <device_id>
   <why>, so the trigger plays no occasional sound on it`, where why is `is not known to the
   server`, `is offline`, `advertises no audio endpoint the server can parse`, `advertises no
@@ -74,6 +75,29 @@ with the payload `true`:
 The MQTT handler only hands a trigger on: its moment runs on the player's own task, so a decode
 holds up none of the server's other messages.
 
+## The switch
+
+"Occasional sounds" is a switch on each device's page in Home Assistant, beside "Ambient sound"
+and for the same devices: [`ambient-sound.md`](ambient-sound.md#the-home-assistant-switches) has its
+discovery, its topics and when it comes and goes. It is a setting, not the sound: turning it on
+starts nothing.
+
+- **Off** keeps the device out of the draw, whether the wait or a trigger that names no device
+  met the moment. The moments come at the same pace, and play on the other devices. With every
+  device off, each moment is skipped, as one with no idle speaker is.
+- **On until it is set off**, for every device, one the server meets for the first time included.
+- **From the next draw.** A sound already playing as the switch goes off plays to its end, and so
+  does one whose speaker is drawn and whose track is still being decoded.
+- **Nothing else** reads it: a trigger that names the device plays on it, and the doorbell, calls,
+  the ChatGPT replies and the ambient sound play as they do on any device.
+- **Kept.** The server keeps what is set in `<DATA_DIR>/settings.json`, beside
+  [the loudness](#the-loudness), by device id: `{"occasional_sounds": {"<device_id>": false}}`.
+  It holds across a restart of the server, and when the device announces itself again, one that
+  was removed included. At its start the server logs the devices that are off, `The occasional
+  sounds are off on devices ["<device_id>"], as <path> keeps it`. What the file holds of a device
+  that is neither `true` nor `false`, or an `occasional_sounds` that is no JSON object, is ignored
+  at the start with a warning, and leaves the device on.
+
 ## The loudness
 
 The loudness every occasional sound is levelled to is a setting the server keeps at run time,
@@ -90,10 +114,12 @@ Sound**, sets it.
 - **From the next sound.** A sound takes the loudness its start finds: one playing keeps its
   level.
 - **Kept.** The server keeps it in `<DATA_DIR>/settings.json`, as `{"occasional_loudness": -23.5}`,
-  written whole to a temporary file and renamed over the last, so it holds across a restart.
-  Never set, it is −20 LUFS. A file that holds no JSON object, or a loudness that is no number
-  from −60 to −10, is ignored at the start with a warning naming it, and the loudness is −20
-  until it is set, which writes the file anew.
+  beside what the [switches](#the-switch) are set to. Each set writes the file whole to a
+  temporary file and renames it over the last, so it holds across a restart. The file holds only
+  what has been set: never set, the loudness is −20 LUFS. A file that holds no JSON object is
+  ignored at the start with a warning naming it, and so is a loudness that is no number from −60
+  to −10: the loudness is then −20 until it is set, and the next set writes the file without what
+  was ignored.
 - **Published.** The server publishes it, retained, on `intercom/server/state`, as
   `{"occasional_loudness": -23.5}`: at each connect, before it subscribes, and at each set. That
   is where IntercomTestWeb reads it.
@@ -155,9 +181,9 @@ does not allow, naming the setting.
 | `OCCASIONAL_WINDOW_END` | `21:00` | The time of day, as `HH:mm`, from which no sound starts. |
 | `OCCASIONAL_WAIT_MIN_SECONDS` | `1200` | The shortest wait before a moment, in whole seconds: 1 or more. |
 | `OCCASIONAL_WAIT_MAX_SECONDS` | `1800` | The longest wait before a moment, in whole seconds: from `OCCASIONAL_WAIT_MIN_SECONDS` to 4294967. |
-| `OCCASIONAL_EXCLUDED_DEVICES` | none | Device ids the player never draws as a speaker, comma-separated, each entry trimmed; a trigger that names one plays on it all the same. Each is one topic level: not empty, and holding no `/`, `+` or `#`. |
 
-The loudness is no environment variable: it is [set over MQTT](#the-loudness).
+The loudness and the devices the player may draw are no environment variables: they are set over
+MQTT, by [the loudness](#the-loudness)'s topic and each device's [switch](#the-switch).
 
 The server's local clock is the time zone `TZ` names, as the .NET runtime reads it. The same
 clock stamps the server's log and gives ChatGPT's `{NOW}` ([`CHATGPT_MCP.md`](CHATGPT_MCP.md)).

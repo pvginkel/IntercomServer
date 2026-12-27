@@ -18,10 +18,10 @@ producer: intercom-server
 # exposed via an ApplicationInterface (the topic namespace) that the intercom and
 # ToiletAutomation devices consume.
 # The service rides the MQTT broker as transport (cap:pub-sub-broker), which the
-# server also consumes directly. The ambient switch's discovery entities are the
-# Home Assistant MQTT edge, as the devices' own are. The HTTP API is a service of
-# its own, exposed via its interface, and its sign-in consumes the homelab IAM
-# (cap:iam).
+# server also consumes directly. The discovery entities of each device's switches
+# are the Home Assistant MQTT edge, as the devices' own are. The HTTP API is a
+# service of its own, exposed via its interface, and its sign-in consumes the
+# homelab IAM (cap:iam).
 #
 # environment/cluster stay unset — per-env placement is the deployer's job.
 
@@ -72,7 +72,8 @@ applicationInterfaces:
       and intercom/server/...) that the intercom and ToiletAutomation devices use
       to register, receive control and the peer UDP endpoints to stream audio to.
       Under intercom/server/ it also carries the server's status and, per device,
-      the ambient switch's state and its set/ambient commands, which Home
+      the state of its two switches, ambient sound and occasional sounds, and
+      their set/ambient and set/occasional_sounds commands, which Home
       Assistant reads and publishes, the occasional sound's triggers,
       set/play_occasional_sound, server-wide and per device, and its loudness,
       set/occasional_loudness, which the server keeps and publishes, retained,
@@ -117,8 +118,8 @@ relations:
     boundBy: "env:MQTT_HOST"
 
   # Home Assistant MQTT integration: publishes HA discovery entities (each
-  # device's ambient switch and track sensor); topic convention
-  # hardcoded → no boundBy.
+  # device's ambient and occasional sounds switches and track sensor); topic
+  # convention hardcoded → no boundBy.
   - id: rel:intercom-server-ha-mqtt
     source: app:intercom-server,c313fb20-b8df-4f6c-be1b-23af65e26705
     target: svc:home-assistant-mqtt,23572189-9185-4a6d-a073-2b2820578e11

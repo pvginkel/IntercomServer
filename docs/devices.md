@@ -2,7 +2,7 @@
 
 How the server finds its devices, what it reads from them and sends them, and which devices the
 doorbell and a call reach. The ChatGPT conversation a device can hold is in
-[`CHATGPT_MCP.md`](CHATGPT_MCP.md), the ambient sound and its Home Assistant switch in
+[`CHATGPT_MCP.md`](CHATGPT_MCP.md), the ambient sound and each device's Home Assistant switches in
 [`ambient-sound.md`](ambient-sound.md), and the occasional sound in
 [`occasional-sound.md`](occasional-sound.md).
 
@@ -25,16 +25,17 @@ across every prefix.
 - An empty `configuration` or `state` removes the device.
 
 Home Assistant publishes to the server itself: `intercom/server/set/ring_doorbell`,
-`intercom/server/set/auto_accept`, and each ambient switch's
-`intercom/server/devices/<device_id>/set/ambient`. IntercomTestWeb publishes the occasional
-sound's triggers, `intercom/server/set/play_occasional_sound` and
+`intercom/server/set/auto_accept`, and the commands of each device's two switches,
+`intercom/server/devices/<device_id>/set/ambient` and `…/set/occasional_sounds`
+([`ambient-sound.md`](ambient-sound.md#the-home-assistant-switches)). IntercomTestWeb publishes the
+occasional sound's triggers, `intercom/server/set/play_occasional_sound` and
 `intercom/server/devices/<device_id>/set/play_occasional_sound`
 ([`occasional-sound.md`](occasional-sound.md#a-trigger)), and its loudness,
 `intercom/server/set/occasional_loudness`
 ([`occasional-sound.md`](occasional-sound.md#the-loudness)). The server says, retained, on
 `intercom/server/status` whether it is connected: `online` once it has subscribed after each
 connect, and `offline` at a clean stop or, by its MQTT last will, once the broker has lost the
-connection. It publishes its settings, retained, on `intercom/server/state`, a JSON object,
+connection. It publishes that loudness, retained, on `intercom/server/state`, a JSON object,
 `{"occasional_loudness": <LUFS>}`, at each connect and each change.
 
 ## Intercoms and the doorbell
