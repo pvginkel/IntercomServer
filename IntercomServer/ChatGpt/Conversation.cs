@@ -52,6 +52,7 @@ internal sealed class Conversation
     private readonly ChatGptConfiguration _configuration;
     private readonly McpLease _mcpLease;
     private readonly MemoryStore _memory;
+    private readonly VoiceSetup _voice;
     private readonly AudioSender _audioSender;
     private readonly Action<Conversation> _onClosing;
 
@@ -109,6 +110,7 @@ internal sealed class Conversation
         ChatGptConfiguration configuration,
         McpToolRegistry mcp,
         MemoryStore memory,
+        VoiceSetup voice,
         AudioSender audioSender,
         UdpAudioServer audioServer,
         Action<Conversation> onClosing
@@ -117,6 +119,7 @@ internal sealed class Conversation
         Device = device;
         _configuration = configuration;
         _memory = memory;
+        _voice = voice;
         _audioSender = audioSender;
         _onClosing = onClosing;
         _deviceEndpoint = IPEndPoint.Parse(device.Configuration!.Endpoint!);
@@ -141,9 +144,9 @@ internal sealed class Conversation
     /// <summary>
     /// Starts the conversation's Live session and bridges the device's audio to it. Returns true
     /// once it is up, and false when <see cref="End"/> ended the conversation while it started.
-    /// Throws when OpenAI refuses the session or cannot be reached, and a
-    /// <see cref="TimeoutException"/> when it does not start it within
-    /// <see cref="ChatGptConfiguration.StartTimeoutSeconds"/>.
+    /// Throws when OpenAI refuses the session or cannot be reached or the voice cannot be set up, and
+    /// a <see cref="TimeoutException"/> when the session is not started within
+    /// <see cref="ChatGptConfiguration.StartTimeoutSeconds"/>, a wait for the voice included.
     /// </summary>
     public async Task<bool> StartAsync()
     {
@@ -159,12 +162,13 @@ internal sealed class Conversation
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
             limit.CancelAfter(TimeSpan.FromSeconds(_configuration.StartTimeoutSeconds));
+            var voice = _voice.GetAsync();
             try
             {
                 session = await LiveSession.StartAsync(
                     _configuration.LiveUrl,
                     _configuration.ApiKey!,
-                    BuildSessionOptions(),
+                    BuildSessionOptions(await voice.WaitAsync(limit.Token)),
                     limit.Token
                 );
             }
@@ -176,9 +180,11 @@ internal sealed class Conversation
             }
             catch (Exception ex) when (limit.IsCancellationRequested)
             {
-                // OpenAI took the start and did not answer it in time.
                 throw new TimeoutException(
-                    $"OpenAI did not start the Live session within {_configuration.StartTimeoutSeconds} s.",
+                    voice.IsCompleted
+                        // OpenAI took the start and did not answer it in time.
+                        ? $"OpenAI did not start the Live session within {_configuration.StartTimeoutSeconds} s."
+                        : $"The voice was not set up within {_configuration.StartTimeoutSeconds} s.",
                     ex
                 );
             }
@@ -688,9 +694,10 @@ internal sealed class Conversation
     }
 
     // Done per conversation so the current date/time is fresh rather than frozen at server startup.
-    private LiveSessionOptions BuildSessionOptions() =>
+    private LiveSessionOptions BuildSessionOptions(string voice) =>
         SessionOptions(
             _configuration,
+            voice,
             _sessionRate,
             new PromptValues(
                 DateTime.Now.ToString("f", ResolveCulture(_configuration.Locale)),
@@ -701,11 +708,13 @@ internal sealed class Conversation
         );
 
     /// <summary>
-    /// What a conversation's session starts with: both models' instructions with their placeholders
-    /// filled in from <paramref name="values"/>, and the backend's <paramref name="tools"/>.
+    /// What a conversation's session starts with: the <paramref name="voice"/>, both models'
+    /// instructions with their placeholders filled in from <paramref name="values"/>, and the
+    /// backend's <paramref name="tools"/>.
     /// </summary>
     internal static LiveSessionOptions SessionOptions(
         ChatGptConfiguration configuration,
+        string voice,
         int sessionRate,
         PromptValues values,
         IReadOnlyList<BackendTool> tools
@@ -714,7 +723,7 @@ internal sealed class Conversation
             configuration.Model,
             values.FillIn(configuration.Instructions),
             sessionRate,
-            configuration.Voice,
+            voice,
             configuration.BackendModel,
             values.FillIn(configuration.BackendInstructions),
             tools

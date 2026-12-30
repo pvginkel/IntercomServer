@@ -25,8 +25,17 @@ internal class ChatGptConfiguration
     /// </summary>
     public string? Locale { get; init; }
 
-    /// <summary>The Live voice, such as <c>marin</c>, fixed at the session's start.</summary>
+    /// <summary>
+    /// The Live voice, such as <c>marin</c>, fixed at the session's start. Not used where
+    /// <see cref="VoiceDescription"/> is set.
+    /// </summary>
     public string Voice { get; init; } = "marin";
+
+    /// <summary>
+    /// The voice the server creates in the API key's OpenAI account and speaks with in place of
+    /// <see cref="Voice"/>, read from the file <c>CHATGPT_VOICE_FILE</c> names. Null when unset.
+    /// </summary>
+    public VoiceDescription? VoiceDescription { get; init; }
 
     /// <summary>
     /// The voice model's instructions, fixed at the session's start. The placeholders
@@ -77,6 +86,12 @@ internal class ChatGptConfiguration
     /// unless the test suite points it at a stand-in.
     /// </summary>
     public Uri LiveUrl { get; init; } = LiveSession.Endpoint;
+
+    /// <summary>
+    /// The address of the OpenAI account's voices, which <see cref="VoiceDescription"/> is looked up
+    /// and created at: OpenAI's own unless the test suite points it at a stand-in.
+    /// </summary>
+    public Uri VoicesUrl { get; init; } = VoiceSetup.Endpoint;
 
     /// <summary>Path to the JSON file describing the MCP servers to expose as tools.</summary>
     public string McpConfigFile { get; init; } = "mcpservers.json";

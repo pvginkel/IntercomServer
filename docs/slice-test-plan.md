@@ -239,9 +239,12 @@ A healthy start reads, within about ten seconds of the container starting:
    `capabilities ["intercom","pa"]`, the list it publishes, or `…, which publishes no
    capabilities, so its microphone decides its calls and the doorbell`. The filter cuts each line
    at 110 characters, before that end: drop its `[:110]` to read it;
-7. `Registered <N> MCP tool(s) across 6 server(s)`, `<N>` varying with the MCP servers.
+7. `Registered <N> MCP tool(s) across 6 server(s)`, `<N>` varying with the MCP servers;
+8. `ChatGPT speaks with the voice Intercom Nederlands <fingerprint>, voice_…`, anywhere after line 5.
+   A roll that changed the voice's description says `Creating the voice …` first, and ends this line
+   with `, just created`, some 20 s later.
 
-A failure is any of: a line of the seven missing; `Initial MQTT connection failed`; `MQTT connection
+A failure is any of: a line of the eight missing; `Initial MQTT connection failed`; `MQTT connection
 lost` with no later `Reconnected to the MQTT server`; an `[ERR]` or `[WRN]` line not named as noise
 below; a container not ready or restarted.
 

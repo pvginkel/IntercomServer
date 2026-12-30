@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using IntercomServer;
 using IntercomServer.ChatGpt;
 using IntercomServer.Utils;
@@ -62,6 +63,26 @@ internal partial class Program
             Uri.TryCreate(value, UriKind.Absolute, out var address) && address.Scheme is "ws" or "wss"
                 ? address
                 : throw new InvalidOperationException($"{setting} must be a ws:// or wss:// address, not '{value}'.");
+
+        static Uri HttpAddress(string setting, string value) =>
+            Uri.TryCreate(value, UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
+                ? address
+                : throw new InvalidOperationException($"{setting} must be an http:// or https:// address, not '{value}'.");
+
+        static VoiceDescription VoiceFile(string setting, string file)
+        {
+            try
+            {
+                return VoiceDescription.Parse(File.ReadAllText(file));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                throw new InvalidOperationException(
+                    $"{setting} must be a JSON file with a voice's name, prompt and script_hint, and '{file}' is not: {ex.Message}",
+                    ex
+                );
+            }
+        }
 
         static int WholeMilliseconds(string setting, string value) =>
             int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var milliseconds)
@@ -241,6 +262,9 @@ internal partial class Program
                         Voice = env("CHATGPT_VOICE") is { Length: > 0 } voice
                             ? voice
                             : new ChatGptConfiguration().Voice,
+                        VoiceDescription = env("CHATGPT_VOICE_FILE") is { Length: > 0 } voiceFile
+                            ? VoiceFile("CHATGPT_VOICE_FILE", voiceFile)
+                            : null,
                         Locale = env("CHATGPT_LOCALE"),
                         Instructions = ResolveFileOrDefault(
                             "CHATGPT_INSTRUCTIONS_FILE",
@@ -261,6 +285,9 @@ internal partial class Program
                         LiveUrl = env("CHATGPT_LIVE_URL") is { Length: > 0 } liveUrl
                             ? WebSocketAddress("CHATGPT_LIVE_URL", liveUrl)
                             : new ChatGptConfiguration().LiveUrl,
+                        VoicesUrl = env("CHATGPT_VOICES_URL") is { Length: > 0 } voicesUrl
+                            ? HttpAddress("CHATGPT_VOICES_URL", voicesUrl)
+                            : new ChatGptConfiguration().VoicesUrl,
                         McpConfigFile = env("MCP_CONFIG_FILE") is { Length: > 0 } mcpFile
                             ? mcpFile
                             : new ChatGptConfiguration().McpConfigFile,
@@ -302,6 +329,7 @@ internal partial class Program
                 services.AddSingleton<AudioEndpointResolver>();
                 services.AddSingleton<McpToolRegistry>();
                 services.AddSingleton<MemoryStore>();
+                services.AddSingleton<VoiceSetup>();
                 services.AddSingleton<ConversationCloser>();
                 services.AddSingleton<ConversationManager>();
                 services.AddSingleton(p => p.GetRequiredService<MqttClientFactory>().CreateMqttClient());

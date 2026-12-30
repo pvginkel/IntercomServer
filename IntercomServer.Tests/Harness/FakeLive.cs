@@ -14,7 +14,9 @@ namespace IntercomServer.Tests.Harness;
 /// the server's <c>CHATGPT_LIVE_URL</c> points at. It takes each session start the server sends
 /// and answers none of it on its own, as OpenAI would if it took a start and never answered it.
 /// A test refuses a start (<see cref="FakeLiveStart.RefuseAsync"/>) or leaves it hanging. The
-/// starts come in <see cref="NextStartAsync"/>, in the order the server opened them.
+/// starts come in <see cref="NextStartAsync"/>, in the order the server opened them. Beside it stand
+/// the voices of the OpenAI account (<see cref="Voices"/>), which the server's
+/// <c>CHATGPT_VOICES_URL</c> points at.
 /// </summary>
 internal sealed class FakeLive : IAsyncDisposable
 {
@@ -25,18 +27,31 @@ internal sealed class FakeLive : IAsyncDisposable
     private FakeLive(
         WebApplication app,
         string url,
+        string voicesUrl,
+        FakeVoices voices,
         ChannelReader<FakeLiveStart> starts,
         ConcurrentQueue<FakeLiveStart> connections
     )
     {
         _app = app;
         Url = url;
+        VoicesUrl = voicesUrl;
+        Voices = voices;
         _starts = starts;
         _connections = connections;
     }
 
     /// <summary>The stand-in's address, the server's <c>CHATGPT_LIVE_URL</c>.</summary>
     public string Url { get; }
+
+    /// <summary>The address of the account's voices, the server's <c>CHATGPT_VOICES_URL</c>.</summary>
+    public string VoicesUrl { get; }
+
+    /// <summary>The voices of the account.</summary>
+    public FakeVoices Voices { get; }
+
+    /// <summary>The server's <c>OPENAI_API_KEY</c>, which the voices are answered to alone.</summary>
+    public const string ApiKey = "sk-never-sent";
 
     public static Task<FakeLive> StartAsync() => FreePort.StartAsync(StartAsync);
 
@@ -51,6 +66,9 @@ internal sealed class FakeLive : IAsyncDisposable
 
         var app = builder.Build();
         app.UseWebSockets();
+        var voices = new FakeVoices();
+        app.MapGet("/v1/audio/voices", voices.ListAsync);
+        app.MapPost("/v1/audio/voices", voices.CreateAsync);
         app.Map(
             "/v1/live/sessions",
             async context =>
@@ -78,7 +96,14 @@ internal sealed class FakeLive : IAsyncDisposable
             throw;
         }
 
-        return new FakeLive(app, $"ws://127.0.0.1:{port}/v1/live/sessions", starts.Reader, connections);
+        return new FakeLive(
+            app,
+            $"ws://127.0.0.1:{port}/v1/live/sessions",
+            $"http://127.0.0.1:{port}/v1/audio/voices",
+            voices,
+            starts.Reader,
+            connections
+        );
     }
 
     /// <summary>The next session start the server sent, which the stand-in has not answered.</summary>
@@ -90,6 +115,7 @@ internal sealed class FakeLive : IAsyncDisposable
         // A start left hanging would hold the stop until the host's shutdown timeout.
         foreach (var connection in _connections)
             connection.Abort();
+        Voices.Release();
 
         await _app.StopAsync();
         await _app.DisposeAsync();

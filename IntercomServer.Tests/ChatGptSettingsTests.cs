@@ -61,6 +61,7 @@ public sealed class ChatGptSettingsTests
 
             var options = Conversation.SessionOptions(
                 harness.Services.GetRequiredService<ChatGptConfiguration>(),
+                "marin",
                 16000,
                 new PromptValues("maandag 30 november", "Keuken", "- [Thee](thee.md)"),
                 []

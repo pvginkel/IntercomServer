@@ -73,6 +73,27 @@ public sealed class LiveSessionTests
     }
 
     [Theory]
+    [InlineData("marin", "\"marin\"")]
+    [InlineData("voice_123", """{ "id": "voice_123" }""")]
+    public void A_voice_of_OpenAI_s_is_named_and_one_created_in_the_account_goes_by_its_id(string voice, string json)
+    {
+        var start = LiveSession.StartMessage(
+            new LiveSessionOptions(
+                "gpt-live-1.1",
+                "Antwoord in het Nederlands.",
+                16000,
+                voice,
+                "gpt-6-luna",
+                "Voer de taken uit.",
+                []
+            )
+        );
+
+        var sent = start["session"]!["audio"]!["output"]!["voice"];
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), sent), sent!.ToJsonString());
+    }
+
+    [Theory]
     [InlineData(16000, 16000)]
     [InlineData(24000, 24000)]
     [InlineData(8000, 16000)]

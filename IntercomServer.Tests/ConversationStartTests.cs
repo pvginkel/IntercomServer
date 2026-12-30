@@ -1,4 +1,3 @@
-using System.Globalization;
 using IntercomServer.Tests.Harness;
 using Microsoft.Extensions.DependencyInjection;
 using static IntercomServer.Tests.Harness.Commands;
@@ -76,7 +75,7 @@ public sealed class ConversationStartTests
         await rung.ComeOnlineAsync();
 
         await device.LongClickAsync();
-        await device.ExpectCommandsAsync(Opened(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Opened(harness));
         var start = await chatGpt.Live.NextStartAsync();
         Assert.Contains("\"session.start\"", start.Message);
 
@@ -84,7 +83,7 @@ public sealed class ConversationStartTests
         await Calls.RequestAsync(caller, rung);
 
         await device.ClickAsync();
-        await device.ExpectCommandsAsync(Reset(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Reset(harness));
     }
 
     [Fact]
@@ -98,12 +97,12 @@ public sealed class ConversationStartTests
         await other.ComeOnlineAsync();
 
         await device.LongClickAsync();
-        await device.ExpectCommandsAsync(Opened(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Opened(harness));
         var start = await chatGpt.Live.NextStartAsync();
 
         await device.ClickAsync();
 
-        await device.ExpectCommandsAsync(Reset(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Reset(harness));
         await start.ClosedAsync();
         // The device is free: its next click is a call request.
         await Calls.AssertNoCallAsync(device, other);
@@ -120,10 +119,10 @@ public sealed class ConversationStartTests
         await other.ComeOnlineAsync();
 
         await device.LongClickAsync();
-        await device.ExpectCommandsAsync(Opened(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Opened(harness));
         var start = await chatGpt.Live.NextStartAsync();
 
-        await device.ExpectCommandsAsync(Reset(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Reset(harness));
         await start.ClosedAsync();
         await Calls.AssertNoCallAsync(device, other);
     }
@@ -140,7 +139,7 @@ public sealed class ConversationStartTests
         await other.ComeOnlineAsync();
 
         await device.LongClickAsync();
-        await device.ExpectCommandsAsync(Opened(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Opened(harness));
         var first = await chatGpt.Live.NextStartAsync();
 
         // The hang-up and the new long click land while the first start is pending, and the
@@ -162,12 +161,12 @@ public sealed class ConversationStartTests
 
         // The hang-up resets the device and the long click opens the second conversation; the
         // first start's failure sends the device nothing.
-        await device.ExpectCommandsAsync([.. Reset(harness), .. Opened(harness)]);
+        await device.ExpectCommandsAsync([.. ChatGptOn.Reset(harness), .. ChatGptOn.Opened(harness)]);
         var second = await chatGpt.Live.NextStartAsync();
 
         // The second conversation is still on: a click hangs it up, and then the device is free.
         await device.ClickAsync();
-        await device.ExpectCommandsAsync(Reset(harness));
+        await device.ExpectCommandsAsync(ChatGptOn.Reset(harness));
         await second.ClosedAsync();
         await Calls.AssertNoCallAsync(device, other);
     }
@@ -181,71 +180,6 @@ public sealed class ConversationStartTests
                 throw new TimeoutException($"Waited {Timeouts.Observe.TotalSeconds:0} s for {what}.");
 
             await Task.Delay(TimeSpan.FromMilliseconds(10), TestContext.Current.CancellationToken);
-        }
-    }
-
-    // What a long click sends a device whose conversation opens.
-    private static ExpectedCommand[] Opened(ServerHarness harness) =>
-        [AddEndpoint(harness.AudioEndpoint), GreenLed(Led.On), Recording(true)];
-
-    // What a device is sent when its conversation ends or its start fails.
-    private static ExpectedCommand[] Reset(ServerHarness harness) =>
-        [RemoveEndpoint(harness.AudioEndpoint), Recording(false), GreenLed(Led.Off)];
-
-    // The server with ChatGPT on, its Live API the stand-in: the key never leaves the test
-    // process. A start's time limit outlasts the test unless the test sets one.
-    private sealed class ChatGptOn : IAsyncDisposable
-    {
-        private readonly string _directory;
-
-        private ChatGptOn(FakeLive live, ServerHarness harness, string directory)
-        {
-            Live = live;
-            Harness = harness;
-            _directory = directory;
-        }
-
-        public FakeLive Live { get; }
-
-        public ServerHarness Harness { get; }
-
-        public static async Task<ChatGptOn> StartAsync(int startTimeoutSeconds = 120)
-        {
-            var directory = Directory.CreateTempSubdirectory("intercom-server-tests-").FullName;
-            FakeLive? live = null;
-            try
-            {
-                var closeOutPrompt = Path.Combine(directory, "close-out.md");
-                await File.WriteAllTextAsync(closeOutPrompt, "Close out.", TestContext.Current.CancellationToken);
-
-                live = await FakeLive.StartAsync();
-                var harness = await ServerHarness.StartAsync(
-                    new Dictionary<string, string?>
-                    {
-                        ["OPENAI_API_KEY"] = "sk-never-sent",
-                        ["CHATGPT_CLOSE_OUT_PROMPT_FILE"] = closeOutPrompt,
-                        ["CHATGPT_LIVE_URL"] = live.Url,
-                        ["CHATGPT_START_TIMEOUT_SECONDS"] = startTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
-                        // No MCP servers: the file is not there.
-                        ["MCP_CONFIG_FILE"] = Path.Combine(directory, "mcpservers.json"),
-                    }
-                );
-                return new ChatGptOn(live, harness, directory);
-            }
-            catch
-            {
-                if (live != null)
-                    await live.DisposeAsync();
-                Directory.Delete(directory, recursive: true);
-                throw;
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await Harness.DisposeAsync();
-            await Live.DisposeAsync();
-            Directory.Delete(_directory, recursive: true);
         }
     }
 }

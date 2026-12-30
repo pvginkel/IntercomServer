@@ -98,6 +98,7 @@ public sealed class BackendToolsTests
                 .StartMessage(
                     Conversation.SessionOptions(
                         new ChatGptConfiguration(),
+                        "marin",
                         16000,
                         new PromptValues("maandag", "Keuken", ""),
                         Conversation.BackendTools(mcp.Lease, mcp.Memory)

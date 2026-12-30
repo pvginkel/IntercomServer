@@ -7,6 +7,7 @@ namespace IntercomServer;
 internal class Service(
     Server server,
     McpToolRegistry mcpToolRegistry,
+    VoiceSetup voiceSetup,
     ChatGptConfiguration chatGptConfiguration,
     AudioEndpointResolver audioEndpointResolver
 ) : IHostedService
@@ -31,6 +32,10 @@ internal class Service(
             {
                 Logger.Warning(ex, "Could not resolve the audio endpoint; set AUDIO_HOST.");
             }
+
+            // Not waited for: the server does the rest of its work without the voice, and VoiceSetup
+            // logs how it went.
+            _ = voiceSetup.GetAsync();
 
             await mcpToolRegistry.InitializeAsync();
         }

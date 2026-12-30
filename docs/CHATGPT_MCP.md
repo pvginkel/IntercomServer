@@ -23,21 +23,23 @@ give that assistant extra abilities by plugging in **MCP servers**.
 
 The feature is **off** until an OpenAI API key is present. Configuration is read
 from environment variables (same style as the existing `MQTT_*` settings). A missing close-out
-prompt, or a close-out or start timeout of zero or below, stops the server at its start, naming the
-setting.
+prompt, a voice's description that cannot be read, or a close-out or start timeout of zero or below,
+stops the server at its start, naming the setting.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `OPENAI_API_KEY` | **yes** | — | OpenAI API key. When empty the whole feature is disabled. |
 | `CHATGPT_MODEL` | no | `gpt-live-1.1` | The Live model the voice runs on (see *The voice and the backend*). |
 | `CHATGPT_BACKEND_MODEL` | no | `gpt-6-luna` | The model the voice delegates to, which runs the tools. |
-| `CHATGPT_VOICE` | no | `marin` | The voice the model speaks with, one the Live API offers; fixed for the session. |
+| `CHATGPT_VOICE` | no | `marin` | The voice the model speaks with, one the Live API offers; fixed for the session. Not used when `CHATGPT_VOICE_FILE` is set. |
+| `CHATGPT_VOICE_FILE` | no | — | Path to a description of a voice the server has OpenAI create and speaks with (see *A voice from a description*); read at startup. A file that is missing or is not a description stops the server at its start. |
 | `CHATGPT_INSTRUCTIONS_FILE` | no | — | Path to the voice's prompt; read at startup. When unset, or the file cannot be read (logged as a warning), a built‑in one is used. May contain the `{NOW}`, `{MEMORIES}` and `{DEVICE_NAME}` placeholders (see *The two prompts*). |
 | `CHATGPT_BACKEND_INSTRUCTIONS_FILE` | no | — | Path to the backend's prompt; read at startup, as the voice's is, with a built‑in one in its place and the same placeholders. |
 | `CHATGPT_CLOSE_OUT_PROMPT_FILE` | **yes** (when enabled) | — | Path to a file containing the free‑form instruction for the backend's last turn, the **close‑out** (see *The close-out* below); read at startup. **Required** whenever `OPENAI_API_KEY` is set — there is no built‑in default, and the app refuses to start without it. |
 | `CHATGPT_CLOSE_OUT_TIMEOUT_SECONDS` | no | `30` | Hard cap on the background close‑out (see *The close-out* below). Generous by default because close‑out may make MCP tool calls (e.g. sending an email). Must be greater than zero. |
 | `CHATGPT_START_TIMEOUT_SECONDS` | no | `10` | Time limit on OpenAI's start of a conversation's session (see *How a conversation runs*). A start takes a second or so; one OpenAI does not answer within the limit fails, logged as an error, and the device is reset. Must be greater than zero. |
 | `CHATGPT_LIVE_URL` | no | `wss://api.openai.com/v1/live/sessions` | The Live API's address, a `ws://` or `wss://` one. Production leaves it unset; the test suite points it at a stand-in for OpenAI. |
+| `CHATGPT_VOICES_URL` | no | `https://api.openai.com/v1/audio/voices` | The address of the OpenAI account's voices, an `http://` or `https://` one. Production leaves it unset; the test suite points it at a stand-in for OpenAI. |
 | `CHATGPT_LOCALE` | no | host culture | Culture used to format substituted values such as `{NOW}` (e.g. `nl-NL`). |
 | `MCP_CONFIG_FILE` | no | `mcpservers.json` | Path to the MCP server list (see below). |
 | `DATA_DIR` | no | `data` | Root folder for the server's persistent data, the ambient tracks, the app's releases and the settings among it ([`web-host.md`](web-host.md)). The model's memories live in a `memories/` sub-folder (see *Memory* below). |
@@ -151,6 +153,33 @@ And **`{DEVICE_NAME}`**, replaced (per conversation) with the device's configure
 device reports no name, it falls back to the device id.
 
 The close-out prompt is handed to the backend as it is written, with no placeholder filled in.
+
+### A voice from a description
+
+The Live API offers voices for some languages only, and one that is not made for the language spoken
+can be heard to have a foreign accent, also when the prompt asks for a native one. For a language it
+does not offer, such as Dutch, the server has OpenAI create a voice from a description, in the file
+`CHATGPT_VOICE_FILE` names:
+
+```json
+{
+  "name": "Intercom Nederlands",
+  "prompt": "The voice in words: its age, pitch, warmth and pace, and its accent.",
+  "script_hint": "A few sentences the voice is modelled on, in the language it speaks."
+}
+```
+
+At its start the server looks the voice up in the OpenAI account of `OPENAI_API_KEY`, and creates it
+when the account does not have it, which takes OpenAI some 20 s. The voice's name there is `name` and
+a fingerprint of `prompt` and `script_hint`, so a restart finds the voice it created before, and a
+changed description is a new voice. The old one stays in the account, which holds up to 100 such
+voices. OpenAI does not say that one description gives the same voice twice, so another account's, or
+one created again after it was deleted, may sound different.
+
+The rest of the server does not wait for the voice. A conversation does, within
+`CHATGPT_START_TIMEOUT_SECONDS`. A voice that could not be set up is logged as an error and fails the
+conversation, which never speaks with another voice in its place, and the next conversation tries
+again. The voice's own prompt, `CHATGPT_INSTRUCTIONS_FILE`, asks for the same accent.
 
 ## Tools
 

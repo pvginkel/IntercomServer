@@ -108,7 +108,7 @@ internal sealed class LiveSession : IDisposable
                 ["audio"] = new JsonObject
                 {
                     ["format"] = new JsonObject { ["type"] = "audio/pcm", ["rate"] = options.SampleRate },
-                    ["output"] = new JsonObject { ["voice"] = options.Voice },
+                    ["output"] = new JsonObject { ["voice"] = VoiceJson(options.Voice) },
                 },
                 ["delegation"] = new JsonObject
                 {
@@ -122,6 +122,11 @@ internal sealed class LiveSession : IDisposable
                 },
             },
         };
+
+    // Live takes a voice of its own by name, and one created in the OpenAI account as an object with
+    // its id, which OpenAI starts with voice_.
+    private static JsonNode VoiceJson(string voice) =>
+        voice.StartsWith("voice_", StringComparison.Ordinal) ? new JsonObject { ["id"] = voice } : voice;
 
     /// <summary>Sends the model mono 16-bit PCM at the session's rate.</summary>
     public Task AppendInputAudioAsync(byte[] pcm, CancellationToken cancellationToken) =>
@@ -353,7 +358,7 @@ internal sealed class LiveSession : IDisposable
 /// <param name="Model">The Live model.</param>
 /// <param name="Instructions">The voice model's instructions.</param>
 /// <param name="SampleRate">The PCM rate of the session's audio, both ways (<see cref="LiveSession.RateFor"/>).</param>
-/// <param name="Voice">The model's voice.</param>
+/// <param name="Voice">The model's voice: the name of one Live offers, or the id of one created in the OpenAI account.</param>
 /// <param name="BackendModel">The model the session delegates to through Responses delegation.</param>
 /// <param name="BackendInstructions">The backend model's instructions.</param>
 /// <param name="BackendTools">The backend's tools at the start; its tool search adds to them.</param>

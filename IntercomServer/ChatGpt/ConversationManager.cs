@@ -14,6 +14,7 @@ internal sealed class ConversationManager(
     ChatGptConfiguration configuration,
     McpToolRegistry mcp,
     MemoryStore memory,
+    VoiceSetup voice,
     AudioSender audioSender,
     UdpAudioServer audioServer,
     ConversationCloser closer
@@ -67,6 +68,7 @@ internal sealed class ConversationManager(
             configuration,
             mcp,
             memory,
+            voice,
             audioSender,
             audioServer,
             OnConversationClosing
