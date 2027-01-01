@@ -98,25 +98,33 @@ what the old image still reads: then this repo goes first.
 its build publishes to the server the slice deployed. Architecture's registry follows in step 6,
 once the producer jobs its new entries name have a green build.
 
-**IntercomDeploy reaches `main` only at a SHA a plan Job has read.** Its PreSync hook applies its
-Terraform, the Keycloak clients among it, from whatever reaches `main`, so every commit there goes
-to a topic branch first, and `main` takes it once a plan Job of stage `prd` has read it at its SHA
-(Ansible's runbook `docs/runbooks/oidc-client.md`, "Add an OIDC client to an app"). Starting that
-Job is a write this environment cannot make: Pilot runs it through an Ansible work item. So the
-push takes two passes of this phase. The first stops on the plan Job, and the retry, which runs
-this doc from the top again, reads the plan and lands `main`. Which pass this is, `origin` says:
+**A change to IntercomDeploy's Terraform reaches `main` only at a SHA a plan Job has read.** Its
+PreSync hook applies its Terraform, the Keycloak clients among it, from whatever reaches `main`. So
+where the slice's commits there change anything under `terraform/`, or a `config/<stage>/*.tfvars`,
+they go to a topic branch first, and `main` takes them once a plan Job of stage `prd` has read them
+at their SHA (Ansible's runbook `docs/runbooks/oidc-client.md`, "Add an OIDC client to an app").
+Starting that Job is a write this environment cannot make: Pilot runs it through an Ansible work
+item. So that push takes two passes of this phase. The first stops on the plan Job, and the retry,
+which runs this doc from the top again, reads the plan and lands `main`. Commits that change neither
+land in one pass, with no plan Job. Which it is, the commits and `origin` say:
 
 ```bash
 cd /work/IntercomDeploy
 git fetch origin && git rebase origin/main
 BRANCH=slice-<NNN>; SHA=$(git rev-parse HEAD)    # <NNN>: the slice's number
 git rev-parse origin/main; git rev-parse -q --verify "origin/$BRANCH"
+git diff --name-only --no-renames origin/main "$SHA" -- terraform 'config/*/*.tfvars'    # what needs a plan
 ```
+
+The first of these that holds is the one to follow:
 
 - **`$SHA` is `origin/main`**: IntercomDeploy has nothing of the slice left to push. Where
   `origin/$BRANCH` still stands, a pass landed `main` and ended before it had followed the roll:
   run the landing block's last three lines first, from `track_build.py` on, so that the roll is
   confirmed and the hook's `Apply complete!` line read. Then go on to this repo.
+- **The diff names no file**: nothing of the slice's needs a plan. Go straight to the landing block
+  below, `J` in it as the block after this list sets it, and leave out its last line: there is no
+  topic branch.
 - **The branch is missing, or its head is not `$SHA`**: the plan to read is still to come. Push the
   branch, `git push --force-with-lease origin "HEAD:refs/heads/$BRANCH"`, and stop with `blocked`,
   naming the action for Pilot's Ansible work item with `$SHA` in full: "Run the plan Job of Ansible
@@ -144,7 +152,7 @@ for h in json.load(sys.stdin)["hits"]["hits"]:
     if m.startswith("presync: "): print(s["kubernetes"]["pod"]["name"], m)'
 ```
 
-The plan lands `main` only when all of these hold:
+Commits that need a plan land on `main` only when all of these hold:
 
 - it planned `$SHA` as stage `prd`: `presync: cloning https://github.com/pvginkel/IntercomDeploy.git
   at <SHA>` and `presync: terraform runs as stage=prd, namespace=intercom-prd`;
@@ -169,8 +177,9 @@ git push origin --delete "$BRANCH"
 ```
 
 A push refused as no fast-forward means `origin/main` moved after the rebase: run this step again
-from the top, which asks for the plan again. The hook's apply reads `Apply complete! Resources: <n>
-added, <m> changed, 0 destroyed.`, `<n>` and `<m>` the plan's creates and updates.
+from the top, which asks for the plan again where one is needed. The hook's apply reads `Apply
+complete! Resources: <n> added, <m> changed, 0 destroyed.`, `<n>` and `<m>` the plan's creates and
+updates, and both `0` for commits that needed no plan.
 
 Then this repo, once IntercomDeploy's `main` has rolled. **This is the production deploy.**
 
@@ -280,7 +289,8 @@ timeout 3300 ~/.local/bin/track_build.py --deploy IntercomDeploy main "$(git rev
 Then repeat step 3 against the pod the revert rolled, and report the cause as a blocking finding.
 
 A roll of IntercomDeploy's own commits, before this repo's push, that leaves the server down has no
-pin commit to revert. Its revert would be a commit like any other, through the plan Job: stop with
+pin commit to revert. Where those commits landed with no plan Job, revert them instead and push that
+at once, as above. Where they changed the Terraform, their revert needs a plan Job too: stop with
 `blocked` at once, with the roll's diagnosis.
 
 ## 5. IntercomClient's release

@@ -36,16 +36,15 @@ whole diff, in one pass.
    update it in its code phases updates it now, keeping the existing ids stable.
 3. **`.kubecoder/project.yaml`'s comments** say why each verb is what it is. A slice that changed a
    verb brings its comment along.
-4. **pvginkel/IntercomDeploy's `README.md`**, checked out at `/work/IntercomDeploy`, is read here
-   and never committed. Every commit to IntercomDeploy reaches its `main` only at a SHA a plan Job
-   has read, and only the test phase's push meets that
-   ([`slice-test-plan.md`](slice-test-plan.md), step 2), so the code phase that changes the
-   deploy's shape (a new secret, volume, port or Keycloak client) brings the README along in its
-   own commit. A gap this phase finds there goes in the close-out `--for` the next slice still to
-   run that changes IntercomDeploy, from the spec repo's `slices/` or `slices/backlog/`: that
-   slice's code phase commits the README and its plan Job lands it. With no such slice, it goes
-   `--for` the next free slice number, which the operator holds. Never to the wrap-up: the driver
-   pushes the wrap-up's commit to IntercomDeploy's `main` with no plan Job. The chart's
+4. **pvginkel/IntercomDeploy's `README.md`**, checked out at `/work/IntercomDeploy`. The code phase
+   that changes the deploy's shape (a new secret, volume, port or Keycloak client) brings it along
+   in its own commit. Where the slice changed IntercomDeploy, this phase mends a gap it finds there
+   in a commit of its own, which the test phase pushes with the slice's other commits
+   ([`slice-test-plan.md`](slice-test-plan.md), step 2). A README changes no Terraform, so it asks
+   for no plan Job. Where the slice did not change IntercomDeploy, nothing would push that commit:
+   the gap goes in the close-out `--for` the next slice still to run that changes it, from the spec
+   repo's `slices/` or `slices/backlog/`, whose code phase commits the README. With no such slice,
+   it goes `--for` the next free slice number, which the operator holds. The chart's
    `chart/files/*.md` are the server's prompts, product behaviour rather than docs: never edited
    here.
 5. **Another repo the slice created or changed** follows its own slice doc plan where it has one,
